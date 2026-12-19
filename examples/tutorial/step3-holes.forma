@@ -1,0 +1,21 @@
+forma 0.1
+units mm
+tol 0.05
+
+# 第三步：打孔
+# 底板：100×70，厚 6，四角 R3
+plate = box(100, 70, 6, r=3).at([-50, -35, 0])
+# 凸台：Ø30，高 12，中心 z = 6 + 6
+boss  = cyl(r=15, h=12).move([0, 0, 12])
+
+body = plate + boss
+
+# 中心通孔 Ø16：做得比零件高，保证打穿
+bore  = cyl(r=8, h=40).move([0, 0, 9])
+# 4 个 Ø5.5 安装孔：位于 ±40 / ±25，用镜像代替重复坐标
+hole  = cyl(d=5.5, h=8).move([-40, -25, 3])
+row   = linear(hole, n=2, step=[80, 0, 0])
+mount = row + row.mirror("zx")
+
+part = body - bore - mount
+export part

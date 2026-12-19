@@ -1,0 +1,47 @@
+forma 0.1
+units mm
+tol 0.05
+
+# ---------------- 参数 ----------------
+# 底板长度
+L  = 100
+# 底板宽度
+W  = 70
+# 底板厚度：受 4 颗 M5 沉头深度限制
+T  = 6
+# 底板四角圆角（注意：box 的 r 作用于全部 12 条棱，需 2r ≤ 板厚）
+R  = 3
+# 凸台直径与高度（电机止口）
+D  = 30
+H  = 12
+# 凸台中心通孔（Ø16 轴）
+DB = 16
+# 安装孔直径：M5 通孔
+DM = 5.5
+# 安装孔中心距
+AX = 80
+AY = 50
+
+# ---------------- 构造 ----------------
+# 底板
+plate = box(L, W, T, r=R).at([-L/2, -W/2, 0])
+# 凸台坐在底板上表面：cyl 以中心为原点，故中心 z = T + H/2
+boss  = cyl(d=D, h=H).move([0, 0, T + H/2])
+
+body  = plate + boss
+
+# 中心通孔：比零件高，保证打穿
+bore  = cyl(d=DB, h=T + H + 20).move([0, 0, (T + H) / 2])
+# 4 个安装孔：先做一排，再镜像
+hole  = cyl(d=DM, h=T + 2).move([-AX/2, -AY/2, T/2])
+row   = linear(hole, n=2, step=[AX, 0, 0])
+mount = row + row.mirror("zx")
+
+part  = body - bore - mount
+export part
+
+# ---------------- 验收 ----------------
+assert near(size(part), [L, W, T + H], rel=0.02), "包络尺寸应为 100×70×18"
+assert volume(part) < volume(body), "打孔后体积必须变小"
+assert near(volume(part), 44800, rel=0.03), "体积应在 44800 mm³ 附近（首轮实测值，作为回归基准）"
+assert near(mass(part, 2.70), 121.0, rel=0.03), "铝件质量约 121 g"

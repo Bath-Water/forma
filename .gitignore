@@ -4,11 +4,11 @@ __pycache__/
 *.egg-info/
 
 # Forma 构建产物与缓存（都可由源码重建）
-out/*.stl
-out/*.3mf
-out/*.obj
-out/*.fma
-out/*.svg
+out/**/*.stl
+out/**/*.3mf
+out/**/*.obj
+out/**/*.fma
+out/**/*.svg
 out/_*/
 .tmp_pack/
 

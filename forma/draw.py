@@ -433,27 +433,34 @@ def _hole_groups(model):
             return max(p[0] for p in node.profile)
         return None
 
+    def flatten(node):
+        """拆掉变换与嵌套并集，取叶子实体。"""
+        while isinstance(node, sdf.Xform):
+            node = node.a
+        if isinstance(node, sdf.Union):
+            acc = []
+            for it in node.items:
+                acc.extend(flatten(it))
+            return acc
+        return [node]
+
     def walk(node):
         if isinstance(node, sdf.Diff):
             walk(node.a)
             walk(node.b)
             return
         if isinstance(node, sdf.Union):
-            rs = []
-            for it in node.items:
-                base = it
-                while isinstance(base, sdf.Xform):
-                    base = base.a
-                r = cyl_radius(base)
-                if r is None:
-                    walk(it)
-                    return
-                rs.append(r)
-            if len(rs) >= 2 and max(rs) - min(rs) < 1e-6:
+            ls = flatten(node)
+            rs = [cyl_radius(x) for x in ls]
+            if rs and len(rs) >= 2 and all(r is not None for r in rs) and max(rs) - min(rs) < 1e-6:
                 key = (len(rs), round(rs[0], 3))
                 if key not in seen:
                     seen.add(key)
                     out.append("%d×Ø%s" % (len(rs), _n(rs[0] * 2)))
+            else:
+                # 混合并集（板 + 凸台之类）：继续往下找真正的孔阵列
+                for it in node.items:
+                    walk(it)
             return
 
     walk(model.root())

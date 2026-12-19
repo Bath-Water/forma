@@ -31,6 +31,7 @@ import forma  # noqa: E402
 from forma import out as outmod  # noqa: E402
 from forma import pack as packmod  # noqa: E402
 from forma.errors import FormaError  # noqa: E402
+from forma.edit import apply_ops  # noqa: E402
 from forma.eval import Evaluator  # noqa: E402
 from forma.parser import parse  # noqa: E402
 
@@ -142,72 +143,12 @@ def tool_diff(args):
     return {"changed": len(items), "diffs": items, "hash_a": ma.hash(), "hash_b": mb.hash()}
 
 
-# ---------------------------------------------------------------- patch
-def _fmt_value(v):
-    if isinstance(v, bool):
-        return "true" if v else "false"
-    if isinstance(v, (int, float)):
-        return ("%d" % v) if float(v).is_integer() else repr(float(v))
-    return str(v)
-
-
-def _apply_ops(src: str, ops: list) -> str:
-    lines = src.splitlines()
-    for op in ops:
-        kind = op.get("op")
-        if kind == "set":
-            name = op.get("name")
-            if not name:
-                raise FormaError("set 需要 name", code="E_ARG", hint='{"op":"set","name":"T","value":8}')
-            hits = [i for i, ln in enumerate(lines) if ln.split("=")[0].strip() == name and "=" in ln and not ln.strip().startswith("#")]
-            if len(hits) != 1:
-                raise FormaError(
-                    "没有找到唯一的赋值语句 %r（命中 %d 处）" % (name, len(hits)),
-                    code="E_PATCH",
-                    hint="只能改已存在的参数名；新增请用 append",
-                )
-            i = hits[0]
-            indent = lines[i][: len(lines[i]) - len(lines[i].lstrip())]
-            trail = ""
-            if "#" in lines[i]:
-                trail = "   " + lines[i][lines[i].index("#") :]
-            lines[i] = "%s%s = %s%s" % (indent, name, _fmt_value(op.get("value")), trail)
-        elif kind == "append":
-            text = (op.get("text") or "").rstrip("\n")
-            if not text:
-                raise FormaError("append 需要 text", code="E_ARG")
-            lines.append(text)
-        elif kind == "replace":
-            find = op.get("find")
-            new = op.get("with", "")
-            if not find:
-                raise FormaError("replace 需要 find", code="E_ARG")
-            joined = "\n".join(lines)
-            cnt = joined.count(find)
-            if cnt != 1:
-                raise FormaError(
-                    "replace 的 find 命中 %d 处（要求恰好 1 处）" % cnt,
-                    code="E_PATCH",
-                    hint="把 find 写得更具体，或改用 set 改参数值",
-                )
-            lines = joined.replace(find, new).splitlines()
-        elif kind == "delete":
-            name = op.get("name")
-            hits = [i for i, ln in enumerate(lines) if ln.split("=")[0].strip() == name and "=" in ln]
-            if len(hits) != 1:
-                raise FormaError("delete 找不到唯一的 %r" % name, code="E_PATCH")
-            del lines[hits[0]]
-        else:
-            raise FormaError("未知 op %r" % kind, code="E_ARG", hint="可用：set / append / replace / delete")
-    return "\n".join(lines) + ("\n" if not "\n".join(lines).endswith("\n") else "")
-
-
 def tool_patch(args):
     src, name = _load(args)
     ops = args.get("ops") or []
     if not ops:
         raise FormaError("patch 需要 ops", code="E_ARG", hint='ops=[{"op":"set","name":"T","value":8}]')
-    new_src = _apply_ops(src, ops)
+    new_src = apply_ops(src, ops)
     result = {"file": name, "source": new_src}
     # 语法/语义校验：失败也要把新源码与错误一起返回，agent 才能修
     try:

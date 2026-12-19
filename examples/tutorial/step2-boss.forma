@@ -1,0 +1,12 @@
+forma 0.1
+units mm
+tol 0.05
+
+# 第二步：在底板上加一个凸台
+# 底板：100×70，厚 6，四角 R3
+plate = box(100, 70, 6, r=3).at([-50, -35, 0])
+# 凸台：Ø30，高 12。cyl 以自身中心为原点，所以中心放在 z = 6 + 12/2 = 12
+boss  = cyl(r=15, h=12).move([0, 0, 12])
+
+part = plate + boss
+export part

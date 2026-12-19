@@ -4,11 +4,13 @@
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 import os
 import sys
 
 from . import draw as drawmod
+from . import edit as editmod
 from . import out
 from . import pack as packmod
 from .errors import FormaError
@@ -225,6 +227,53 @@ def cmd_diff(args):
     return 0
 
 
+def cmd_patch(args):
+    src = _read(args.file)
+    ops = []
+    for s in args.set or []:
+        name, val = editmod.parse_assignment(s)
+        ops.append({"op": "set", "name": name, "value": val})
+    if not ops:
+        raise FormaError("patch 至少需要一个操作", code="E_ARG", hint="例如 --set T=8")
+    new_src = editmod.apply_ops(src, ops)
+    out = {"file": args.file, "changed": new_src != src}
+    try:
+        model, ev = load_model(new_src)
+        results = ev.check() if not args.no_check else []
+        out["check"] = {
+            "ok": all(r["ok"] for r in results) if results else True,
+            "asserts": [
+                {"line": r["line"], "text": r["text"], "ok": r["ok"], "err": r["err"]} for r in results
+            ],
+        }
+        out["hash"] = model.hash()
+    except FormaError as e:
+        out["check"] = {"ok": False, "error": str(e)}
+    out["diff"] = "".join(difflib.unified_diff(src.splitlines(True), new_src.splitlines(True),
+                                               fromfile="before", tofile="after"))
+    if args.write:
+        with open(args.file, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(new_src)
+        out["written"] = args.file
+    if args.json:
+        print(json.dumps(out, ensure_ascii=False))
+    else:
+        print(out["diff"].rstrip())
+        chk = out["check"]
+        if chk.get("error"):
+            print("\n求值失败: %s" % chk["error"])
+        else:
+            bad = [a for a in chk["asserts"] if not a["ok"]]
+            print("\n断言: %s" % ("全部通过" if not bad else "%d 条失败" % len(bad)))
+            for a in bad:
+                print("  [FAIL] line %-3d %s" % (a["line"], a["text"]))
+        if args.write:
+            print("已写回 %s" % args.file)
+        else:
+            print("（未写回；加 --write 保存）")
+    return 0 if out["check"].get("ok") else 1
+
+
 def cmd_draw(args):
     if getattr(args, "backend", None):
         os.environ["FORMA_BACKEND"] = args.backend
@@ -357,6 +406,14 @@ def main(argv=None):
     dr.add_argument("--backend", default=None)
     dr.add_argument("--json", action="store_true")
     dr.set_defaults(fn=cmd_draw)
+
+    pa = sub.add_parser("patch", help="结构化编辑源码并校验（改参数用这个）")
+    pa.add_argument("file")
+    pa.add_argument("--set", action="append", metavar="NAME=VALUE", help="修改已存在的参数，可重复")
+    pa.add_argument("--write", action="store_true", help="写回文件（默认只打印 diff）")
+    pa.add_argument("--no-check", action="store_true", help="跳过断言")
+    pa.add_argument("--json", action="store_true")
+    pa.set_defaults(fn=cmd_patch)
 
     d = sub.add_parser("diff", help="语义差异")
     d.add_argument("a")

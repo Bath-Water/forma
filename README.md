@@ -92,6 +92,7 @@ assert near(volume(disc), pi*(56*56*T - 4*(D1/2)**2*T), rel=0.02), "去料量应
 SPEC.md                 语言规范：语法 EBNF、语义、错误码、工具契约、精度
 DESIGN.md               设计文档：目的、原则、架构、实测、限制、路线图
 GUIDE.md                **怎么用它画图**：从需求到模型到工程图的完整流程
+TUTORIAL.md             **从零手把手**：15 分钟做出电机安装板并出图
 forma/                  Python 参考实现（零外部依赖，仅 Pillow 画图）
   ├─ backend.py         可插拔网格后端（voxel / manifold）
   ├─ draw.py            工程图：三视图 + 尺寸 + 参数表 + 标题栏

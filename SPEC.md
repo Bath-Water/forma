@@ -323,6 +323,7 @@ forma outline <file> [--json]          输出摘要（参数/特征/断言/根�
 forma build   <file> --out <dir> [--formats stl,3mf,png]
 forma draw    <file> [-o base] [--sheet a3|a4]
 forma diff    <a> <b> [--json]         语义差异（特征/参数级）
+forma patch   <file> --set NAME=VALUE [--write]   结构化编辑并校验
 forma fmt     <file>                   规范化（不改语义）
 ```
 
