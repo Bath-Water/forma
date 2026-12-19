@@ -1,9 +1,30 @@
-# 把 Forma 备份到 GitHub（在你自己的终端里执行）
+# 把 Forma 备份到 GitHub
 
-当前环境的网络**无法访问 github.com**（沙箱内外均被重置，也没有可用代理），
-所以推送这一步需要在你那边完成。仓库已经建好并提交，只差一个远端。
+**仓库地址**：https://github.com/Bath-Water/forma （私有）
 
-## 方式一：本机有 GitHub 访问权限时（推荐）
+已经配置好并推送成功。本机的情况比较特殊，记录如下以免以后重踩：
+
+| 通道 | 结果 |
+|---|---|
+| HTTPS 网页 | 可用 |
+| HTTPS API（api.github.com） | **被劫持**，`301 → github.com/user` |
+| `git push` over HTTPS | **Connection reset**（Git 协议请求被 RST） |
+| **SSH over 443** | ✅ 可用，当前走的就是这条路 |
+
+## 本机：日常提交（已配好，直接用）
+
+```powershell
+git add -A
+git commit -m "说明这次改了什么"
+git push
+```
+
+远端与密钥已写入仓库本地配置：
+
+- `remote.origin.url` = `ssh://git@ssh.github.com:443/Bath-Water/forma.git`
+- `core.sshCommand` 指向 `<工作区>/.keys/forma_ed25519`（在仓库之外，不会被提交）
+
+## 换一台机器：方式一（HTTPS，最省事）
 
 1. 在 GitHub 网页上新建一个**空仓库**（不要勾选 README / .gitignore / license）。
 2. 在 `cad-format/` 目录里执行：
@@ -14,6 +35,21 @@
 
 脚本会：设置 origin → 切到 `main` → 推送并建立 upstream。
 若提示输入凭据，用 Git Credential Manager 登录一次即可（不要用密码，用 Personal Access Token 或浏览器授权）。
+
+## 换一台机器：方式二（SSH over 443，网络受限时用这个）
+
+```powershell
+ssh-keygen -t ed25519 -f $HOME\.ssh\forma -N ""
+
+# 把 $HOME\.ssh\forma.pub 的内容加到 https://github.com/settings/ssh/new
+
+git remote add origin ssh://git@ssh.github.com:443/Bath-Water/forma.git
+git config core.sshCommand "ssh -i $HOME/.ssh/forma -o IdentitiesOnly=yes"
+git push -u origin main
+```
+
+注意 `core.sshCommand` 里的路径**用正斜杠**：git 会把反斜杠当转义吃掉，
+变成 `C:Usersbambo...` 这种错误路径。
 
 ## 方式二：这台机器完全连不上 GitHub
 
