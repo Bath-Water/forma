@@ -496,11 +496,16 @@ class Parser:
             if t.val == "[":
                 self.depth += 1
                 items = []
+                self.skip_nl()
                 if not self.at_op("]"):
                     while True:
                         items.append(self.expr(0))
+                        self.skip_nl()
                         if self.at_op(","):
                             self.bump()
+                            self.skip_nl()
+                            if self.at_op("]"):
+                                break  # 允许尾随逗号
                         else:
                             break
                 self.depth -= 1
@@ -512,6 +517,7 @@ class Parser:
         self.expect_op("(", "函数调用需要括号")
         self.depth += 1
         args, kws = [], []
+        self.skip_nl()
         if not self.at_op(")"):
             while True:
                 is_kw = self.peek().kind == "ID" and self.peek(1).kind == "OP" and self.peek(1).val == "="
@@ -523,8 +529,12 @@ class Parser:
                     kws.append((k, self.expr(0)))
                 else:
                     args.append(self.expr(0))
+                self.skip_nl()
                 if self.at_op(","):
                     self.bump()
+                    self.skip_nl()
+                    if self.at_op(")"):
+                        break  # 允许尾随逗号
                     continue
                 break
         self.depth -= 1

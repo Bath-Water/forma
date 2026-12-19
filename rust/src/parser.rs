@@ -353,11 +353,17 @@ impl Parser {
             Tk::Op("[") => {
                 self.depth += 1;
                 let mut items = Vec::new();
+                self.skip_nl();
                 if !self.at_op("]") {
                     loop {
                         items.push(self.parse_expr(0)?);
+                        self.skip_nl();
                         if self.at_op(",") {
                             self.bump();
+                            self.skip_nl();
+                            if self.at_op("]") {
+                                break; // 允许尾随逗号
+                            }
                         } else {
                             break;
                         }
@@ -377,6 +383,7 @@ impl Parser {
         self.depth += 1;
         let mut args = Vec::new();
         let mut kws: Vec<(String, Expr)> = Vec::new();
+        self.skip_nl();
         if !self.at_op(")") {
             loop {
                 let is_kw = match (&self.peek().tk, self.toks.get(self.pos + 1).map(|t| &t.tk)) {
@@ -393,8 +400,13 @@ impl Parser {
                 } else {
                     args.push(self.parse_expr(0)?);
                 }
+                self.skip_nl();
                 if self.at_op(",") {
                     self.bump();
+                    self.skip_nl();
+                    if self.at_op(")") {
+                        break; // 允许尾随逗号
+                    }
                     continue;
                 }
                 break;

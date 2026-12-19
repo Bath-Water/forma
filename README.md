@@ -109,6 +109,14 @@ dsh-bundle/             把它接进 DSH 的配置型 bundle
 out/                    渲染图与导出件
 ```
 
+## 更多示例
+
+| 目录 | 内容 |
+|---|---|
+| `examples/tutorial/` | 从零入门：四个阶段的电机安装板（见 [TUTORIAL.md](TUTORIAL.md)） |
+| `examples/bearing/` | 6202 轴承 + 轴承座 + 轴的配合件组，含干涉检查（见 [README](examples/bearing/README.md)） |
+| `examples/*.forma` | 圆盘、L 支架、法兰 |
+
 ## 状态
 
 | 项 | 状态 |

@@ -151,13 +151,21 @@ def _n(v):
 
 
 # ---------------------------------------------------------------- 视图
-VIEW_DEFS = {
-    # 名称: (视线方向 fwd, 上方向 up_hint)；图纸坐标 = (right, up)
-    "front": ((0.0, -1.0, 0.0), (0.0, 0.0, 1.0)),
-    "top": ((0.0, 0.0, 1.0), (0.0, 1.0, 0.0)),
-    "right": ((1.0, 0.0, 0.0), (0.0, 0.0, 1.0)),
+# 视图方向：默认（零件沿 X 或 Z 最长）与"轴类"（沿 Y 最长）
+# 名称: (视线方向 fwd, 上方向 up_hint)；图纸坐标 = (right, up)
+VIEW_SETS = {
+    "default": {
+        "front": ((0.0, -1.0, 0.0), (0.0, 0.0, 1.0)),
+        "top": ((0.0, 0.0, 1.0), (0.0, 1.0, 0.0)),
+        "right": ((1.0, 0.0, 0.0), (0.0, 0.0, 1.0)),
+    },
+    "ylong": {
+        "front": ((1.0, 0.0, 0.0), (0.0, 0.0, 1.0)),   # 看 -X：横 Y 竖 Z
+        "top": ((0.0, 0.0, 1.0), (1.0, 0.0, 0.0)),     # 看 -Z：横 Y 竖 X
+        "right": ((0.0, 1.0, 0.0), (0.0, 0.0, 1.0)),   # 端视图
+    },
 }
-LABELS = {"front": "主视图", "top": "俯视图", "right": "左视图"}
+LABELS = {"front": "主视图", "top": "俯视图", "right": "端视图"}
 
 
 def _basis(fwd, up_hint):
@@ -167,6 +175,19 @@ def _basis(fwd, up_hint):
     r = r / np.linalg.norm(r)
     u = np.cross(f, r)
     return f, r, u
+
+
+def pick_view_set(size3):
+    """轴类零件（沿 Y 特别长）改用能看清长度的视图组。"""
+    dx, dy, dz = float(size3[0]), float(size3[1]), float(size3[2])
+    if dy > 2.5 * max(dx, dz) and dy > 0:
+        return "ylong"
+    return "default"
+
+
+def extent_along(axis, size3):
+    """轴对齐包围盒在某方向上的投影长度。"""
+    return abs(axis[0]) * float(size3[0]) + abs(axis[1]) * float(size3[1]) + abs(axis[2]) * float(size3[2])
 
 
 def view_segments(m, fwd, min_len=0.02, crease_deg=50.0):
@@ -260,8 +281,11 @@ def draw_part(model, out_base, title=None, size="a3") -> dict:
     size3 = hi - lo  # (dx, dy, dz)
     dx, dy, dz = float(size3[0]), float(size3[1]), float(size3[2])
 
-    # 每个视图的 2D 尺寸（图纸单位 mm，模型单位同此）
-    vdims = {"front": (dx, dz), "top": (dx, dy), "right": (dy, dz)}
+    # 视图朝向：轴类零件自动换一组，避免把细长件画成端视图
+    vset = VIEW_SETS[pick_view_set(size3)]
+    baxes = {k: _basis(*v) for k, v in vset.items()}
+    # 每个视图的 2D 尺寸（沿图纸右/上方向量算，取自解析包围盒）
+    vdims = {k: (extent_along(br[1], size3), extent_along(br[2], size3)) for k, br in baxes.items()}
 
     # ---- 版面：左上角放三个视图，右侧参数表，下方标题栏
     table_w = 118.0
@@ -289,12 +313,12 @@ def draw_part(model, out_base, title=None, size="a3") -> dict:
 
     min_len = 0.02
     for vname, (vx, vy) in (("front", (fx, fy)), ("top", (tx, ty)), ("right", (rx, ry))):
-        _draw_view(s, m, vname, vx, vy, k, min_len, vdims[vname])
+        _draw_view(s, m, vname, vx, vy, k, min_len, vdims[vname], vset[vname])
 
-    # ---- 尺寸：俯视图标宽与深，主视图标厚（避免重复）
-    _dim_v(s, tx, tx + tw, ty + th + 13.0, _n(dx), 0.0)
-    _dim_h(s, tx - 9.0, ty + th, ty, _n(dy), 0.0)
-    _dim_h(s, fx - 9.0, fy + fh, fy, _n(dz), 0.0)
+    # ---- 尺寸：俯视图标"横向与纵深"，主视图标"高度"，都取该视图自己的解析尺寸
+    _dim_v(s, tx, tx + tw, ty + th + 13.0, _n(vdims["top"][0]), 0.0)
+    _dim_h(s, tx - 9.0, ty + th, ty, _n(vdims["top"][1]), 0.0)
+    _dim_h(s, fx - 9.0, fy + fh, fy, _n(vdims["front"][1]), 0.0)
 
     # ---- 参数表
     _param_table(s, model, sheet_w - margin - table_w - 4, margin + 8, table_w)
@@ -322,9 +346,9 @@ def draw_part(model, out_base, title=None, size="a3") -> dict:
     }
 
 
-def _draw_view(s, m, vname, x, y, k, min_len, dims):
+def _draw_view(s, m, vname, x, y, k, min_len, dims, view_def):
     """在 (x, y) 处按 k 画一个视图，(x, y) 是该视图 2D 包围盒的左上角。"""
-    fwd, up = VIEW_DEFS[vname]
+    fwd, up = view_def
     f, r, u = _basis(fwd, up)
     px = m["V"] @ r
     py = m["V"] @ u

@@ -471,11 +471,23 @@ def _build_funcs(ev):
 
     def f_volume(args, kws, line):
         b = bind("volume", args, kws, [Spec("s")], line)
-        return float(ev.mesh_of(as_solid(b["s"], line))["volume"])
+        try:
+            return float(ev.mesh_of(as_solid(b["s"], line))["volume"])
+        except FormaError as e:
+            # 空交集（两个零件的表面恰好相切）体积就是 0，不该当成错误：
+            # 干涉检查需要 assert volume(a & b) < eps 这种写法。
+            if e.code == "E_EMPTY":
+                return 0.0
+            raise
 
     def f_area(args, kws, line):
         b = bind("area", args, kws, [Spec("s")], line)
-        return float(ev.mesh_of(as_solid(b["s"], line))["area"])
+        try:
+            return float(ev.mesh_of(as_solid(b["s"], line))["area"])
+        except FormaError as e:
+            if e.code == "E_EMPTY":
+                return 0.0
+            raise
 
     def f_bbox(args, kws, line):
         b = bind("bbox", args, kws, [Spec("s")], line)

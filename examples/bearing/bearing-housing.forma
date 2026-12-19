@@ -1,0 +1,66 @@
+forma 0.1
+units mm
+tol 0.05
+
+# ============================================================
+# 6202 轴承座（立式，法兰安装）
+#   座孔 Ø35（配 6202 外径，H7）；孔两端各留 Ø44×3 挡肩位放挡圈
+#   座孔轴线沿 Y，中心高 40
+# ============================================================
+
+# ---------------- 参数 ----------------
+# 底板长宽厚
+PL = 120
+PW = 80
+PT = 10
+# 底板圆角
+PR = 5
+# 座孔直径（= 轴承外径）
+DB = 35
+# 座体外径
+DO = 55
+# 座体长度（沿 Y）
+BL = 26
+# 座孔中心高
+HZ = 40
+# 挡肩直径与深度
+DS = 44
+ES = 3
+# 安装孔（M8 通孔）直径与位置
+DM = 9
+AX = 90
+AY = 56
+# 立柱截面
+CW = 46
+
+# ---------------- 构造 ----------------
+# 底板：四角圆角，落在 z ≥ 0
+plate = box(PL, PW, PT, r=PR).at([-PL/2, -PW/2, 0])
+
+# 立柱：从底板长到座体
+column = box(CW, BL, HZ + 4, r=3).at([-CW/2, -BL/2, 0])
+
+# 座体：轴线沿 Y 的圆柱（cyl 轴为 Z，绕 X 转 90°）
+boss = cyl(d=DO, h=BL).rot("x", 90).move([0, 0, HZ])
+
+body = plate + column + boss
+
+# 座孔：贯通，且比座体长，保证打穿
+bore = cyl(d=DB, h=BL + 20).rot("x", 90).move([0, 0, HZ])
+
+# 两端挡肩位：从端面往里挖 3mm
+rec1 = cyl(d=DS, h=ES).rot("x", 90).move([0,  BL/2 - ES/2, HZ])
+rec2 = cyl(d=DS, h=ES).rot("x", 90).move([0, -BL/2 + ES/2, HZ])
+
+# 4 个安装孔：先做一排再镜像
+hole = cyl(d=DM, h=PT + 2).move([-AX/2, -AY/2, PT/2])
+row  = linear(hole, n=2, step=[AX, 0, 0])
+feet = row + row.mirror("zx")
+
+housing = body - bore - rec1 - rec2 - feet
+export housing
+
+# ---------------- 验收 ----------------
+assert near(size(housing), [PL, PW, HZ + DO/2], rel=0.02), "包络 120×80×67.5（中心高 40 + 座体外径一半）"
+assert volume(housing) < volume(body), "开孔后必须变轻"
+assert near(volume(housing), 129700, rel=0.03), "体积量级检查（首轮实测 129717）"
