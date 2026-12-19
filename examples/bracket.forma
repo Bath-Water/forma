@@ -1,0 +1,47 @@
+forma 0.1
+units mm
+tol 0.05
+
+# ---------------- 参数 ----------------
+# 底板长度
+L = 80
+# 底板宽度
+W = 50
+# 底厚
+T = 6
+# 立板高度
+H = 42
+# 立板厚
+t = 6
+# 全局圆角（仅在基元层表达）；受板厚限制 2r ≤ T
+r = 3
+# 立板圆角受其厚度限制
+rw = 3
+# 安装孔直径
+dh = 5.5
+
+# ---------------- 构造 ----------------
+# 底板：四棱圆角，落在 z≥0
+base = box(L, W, T, r=r).at([-L/2, -W/2, 0])
+# 立板：贴在底板后缘
+wall = box(L, t, H + T, r=rw).at([-L/2, W/2 - t, 0])
+
+# 底板孔位
+hx = L/2 - 12
+hy = W/2 - 12
+hole = cyl(d=dh, h=T + 2)
+row  = linear(hole.move([-hx, -hy, 0]), n=2, step=[2*hx, 0, 0])
+# 前后对称用镜像表达，而不是再算一遍坐标
+base_holes = row + row.mirror("zx")
+
+# 立板孔：水平方向，旋转 90° 得到
+wh = cyl(d=dh, h=t + 2).rot("x", 90)
+wall_holes = linear(wh.move([-hx, W/2 - t/2, T + H*0.55]), n=2, step=[2*hx, 0, 0])
+
+bracket = base + wall - base_holes - wall_holes
+export bracket
+
+# ---------------- 验收 ----------------
+assert near(size(bracket), [80, 50, 48], rel=0.02), "包络尺寸应为 80×50×48"
+assert volume(bracket) < volume(base) + volume(wall), "去孔后应小于两块料之和"
+assert near(mass(bracket, 2.70), 119, rel=0.25), "铝件质量量级应在 119 g 附近"

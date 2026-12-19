@@ -1,0 +1,21 @@
+[package]
+name = "forma"
+version = "0.1.0"
+edition = "2021"
+description = "Forma: a program-first CAD format for AI-authored geometry"
+
+[[bin]]
+name = "forma"
+path = "src/main.rs"
+
+[lib]
+name = "forma_core"
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

@@ -1,0 +1,44 @@
+{
+  "representations": {
+    "Forma 源码（完整）": {
+      "chars": 626,
+      "bytes": 775,
+      "tokens": 111,
+      "est_tokens": 195,
+      "lines": 33
+    },
+    "Forma outline（摘要）": {
+      "chars": 368,
+      "bytes": 368,
+      "tokens": 51,
+      "est_tokens": 115,
+      "lines": 11
+    },
+    "STL 三角网格（ASCII）": {
+      "chars": 21711536,
+      "bytes": 21711536,
+      "tokens": 1909912,
+      "est_tokens": 6784855,
+      "lines": 636638
+    },
+    "OBJ 顶点+面": {
+      "chars": 2915718,
+      "bytes": 2915718,
+      "tokens": 541775,
+      "est_tokens": 911161,
+      "lines": 135444
+    },
+    "DXF 二维图纸（同一零件的工程图）": {
+      "chars": 4642,
+      "bytes": 4642,
+      "tokens": 1024,
+      "est_tokens": 1450,
+      "lines": 997
+    }
+  },
+  "edit": {
+    "changed_lines": 1,
+    "volume_before": 47287.10630481272,
+    "volume_after": 75697.6758833125
+  }
+}

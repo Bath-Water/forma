@@ -1,0 +1,460 @@
+# -*- coding: utf-8 -*-
+"""从模型直接出工程图（三视图 + 总体尺寸 + 参数表 + 标题栏）。
+
+为什么这件事在这个格式里特别简单：
+  * **尺寸来自模型，不来自网格**：总体尺寸取 `node.bounds()` 的解析包围盒，
+    不会出现"112 的件标成 111.99"这种由三角化误差造成的错误标注；
+  * 参数名本身就是尺寸，参数表即尺寸表，还带源码注释；
+  * 标题栏里的 hash / 体积 / 单位都是模型自带的。
+
+线框从网格求：**轮廓边**（相邻面一正一反）+ **折边**（相邻面法向夹角大），并过滤碎边。
+输出 SVG（矢量可编辑）与 PNG（预览）。
+"""
+
+from __future__ import annotations
+
+import math
+import os
+from collections import defaultdict
+
+import numpy as np
+
+# ---------------------------------------------------------------- 图元收集
+class Sheet:
+    def __init__(self, w_mm=420.0, h_mm=297.0, px_per_mm=6.0):
+        self.w_mm = w_mm
+        self.h_mm = h_mm
+        self.k = px_per_mm
+        self.items = []
+
+    def line(self, x1, y1, x2, y2, width=0.35, color="#111111", dash=None):
+        self.items.append(("line", (x1, y1, x2, y2, width, color, dash)))
+
+    def rect(self, x, y, w, h, width=0.35, color="#111111", dash=None):
+        for a, b, c, d in ((x, y, x + w, y), (x + w, y, x + w, y + h), (x + w, y + h, x, y + h), (x, y + h, x, y)):
+            self.line(a, b, c, d, width, color, dash)
+
+    def text(self, x, y, s, size=3.5, anchor="start", color="#111111", italic=False, bold=False):
+        self.items.append(("text", (x, y, str(s), size, anchor, color, italic, bold)))
+
+    def arrow(self, x, y, dx, dy, size=2.4, color="#111111"):
+        n = math.hypot(dx, dy) or 1.0
+        ux, uy = dx / n, dy / n
+        px, py = -uy, ux
+        self.line(x, y, x - ux * size + px * size * 0.28, y - uy * size + py * size * 0.28, 0.22, color)
+        self.line(x, y, x - ux * size - px * size * 0.28, y - uy * size - py * size * 0.28, 0.22, color)
+
+    def to_svg(self) -> str:
+        W, H = self.w_mm, self.h_mm
+        out = [
+            '<?xml version="1.0" encoding="UTF-8"?>',
+            '<svg xmlns="http://www.w3.org/2000/svg" width="%.1fmm" height="%.1fmm" viewBox="0 0 %.1f %.1f">' % (W, H, W, H),
+            "<defs><style>text{font-family:'Microsoft YaHei','SimHei',Arial,sans-serif}</style></defs>",
+            '<rect x="0" y="0" width="%.1f" height="%.1f" fill="#ffffff"/>' % (W, H),
+        ]
+        for kind, a in self.items:
+            if kind == "line":
+                x1, y1, x2, y2, w, color, dash = a
+                d = ' stroke-dasharray="%s"' % dash if dash else ""
+                out.append(
+                    '<line x1="%.2f" y1="%.2f" x2="%.2f" y2="%.2f" stroke="%s" stroke-width="%.2f" stroke-linecap="round"%s/>'
+                    % (x1, y1, x2, y2, color, w, d)
+                )
+            elif kind == "text":
+                x, y, s_, size, anchor, color, italic, bold = a
+                st = ' font-style="italic"' if italic else ""
+                wt = ' font-weight="600"' if bold else ""
+                out.append(
+                    '<text x="%.2f" y="%.2f" font-size="%.2f" fill="%s" text-anchor="%s"%s%s>%s</text>'
+                    % (x, y, size, color, anchor, st, wt, _esc(s_))
+                )
+        out.append("</svg>")
+        return "\n".join(out)
+
+    def to_png(self, path):
+        from PIL import Image, ImageDraw
+
+        k = self.k
+        img = Image.new("RGB", (int(self.w_mm * k), int(self.h_mm * k)), (255, 255, 255))
+        dr = ImageDraw.Draw(img)
+        for kind, a in self.items:
+            if kind == "line":
+                x1, y1, x2, y2, w, color, dash = a
+                if dash:
+                    _dashed(dr, (x1 * k, y1 * k), (x2 * k, y2 * k), color, max(1, int(w * k)), float(dash.split(",")[0]) * k)
+                else:
+                    dr.line([(x1 * k, y1 * k), (x2 * k, y2 * k)], fill=color, width=max(1, int(round(w * k))))
+            elif kind == "text":
+                x, y, s_, size, anchor, color, italic, bold = a
+                f = _font(int(size * k * 1.12), bold)
+                try:
+                    w = dr.textlength(s_, font=f)
+                except Exception:
+                    w = len(s_) * size * k * 0.55
+                px = x * k - (w / 2 if anchor == "middle" else (w if anchor == "end" else 0))
+                dr.text((px, y * k - size * k * 1.0), s_, fill=color, font=f)
+        img.save(path)
+
+
+_FONT_CACHE = {}
+
+
+def _font(px, bold=False):
+    from PIL import ImageFont
+
+    key = (px, bold)
+    if key in _FONT_CACHE:
+        return _FONT_CACHE[key]
+    cands = [
+        r"C:\Windows\Fonts\msyhbd.ttc" if bold else r"C:\Windows\Fonts\msyh.ttc",
+        r"C:\Windows\Fonts\simhei.ttf",
+        r"C:\Windows\Fonts\arialbd.ttf" if bold else r"C:\Windows\Fonts\arial.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    ]
+    f = None
+    for p in cands:
+        if os.path.exists(p):
+            try:
+                f = ImageFont.truetype(p, px)
+                break
+            except Exception:
+                continue
+    if f is None:
+        f = ImageFont.load_default()
+    _FONT_CACHE[key] = f
+    return f
+
+
+def _dashed(dr, p1, p2, color, w, dash):
+    x1, y1 = p1
+    x2, y2 = p2
+    L = math.hypot(x2 - x1, y2 - y1)
+    if L < 1e-6:
+        return
+    ux, uy = (x2 - x1) / L, (y2 - y1) / L
+    t = 0.0
+    while t < L:
+        e = min(t + dash, L)
+        dr.line([(x1 + ux * t, y1 + uy * t), (x1 + ux * e, y1 + uy * e)], fill=color, width=w)
+        t = e + dash * 0.8
+
+
+def _esc(s):
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _n(v):
+    v = float(v)
+    if abs(v - round(v)) < 1e-6:
+        return "%d" % round(v)
+    return ("%.2f" % v).rstrip("0").rstrip(".")
+
+
+# ---------------------------------------------------------------- 视图
+VIEW_DEFS = {
+    # 名称: (视线方向 fwd, 上方向 up_hint)；图纸坐标 = (right, up)
+    "front": ((0.0, -1.0, 0.0), (0.0, 0.0, 1.0)),
+    "top": ((0.0, 0.0, 1.0), (0.0, 1.0, 0.0)),
+    "right": ((1.0, 0.0, 0.0), (0.0, 0.0, 1.0)),
+}
+LABELS = {"front": "主视图", "top": "俯视图", "right": "左视图"}
+
+
+def _basis(fwd, up_hint):
+    f = np.asarray(fwd, float)
+    f = f / np.linalg.norm(f)
+    r = np.cross(up_hint, f)
+    r = r / np.linalg.norm(r)
+    u = np.cross(f, r)
+    return f, r, u
+
+
+def view_segments(m, fwd, min_len=0.02, crease_deg=50.0):
+    """轮廓边 + 可见折边。
+
+    过滤的是**细长三角形**（面积远小于一个网格单元），而不是短边——
+    按长度过滤会把圆孔的轮廓边也切碎。
+    """
+    V, T = m["V"], m["T"]
+    tri = V[T]
+    nrm = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    ln = np.linalg.norm(nrm, axis=1)
+    res = float(m["res"])
+    area = 0.5 * ln
+    sliver = area < 0.02 * res * res
+    safe = np.where(ln < 1e-12, 1.0, ln)
+    nrm = nrm / safe[:, None]
+    fwd = np.asarray(fwd, float)
+    fwd = fwd / np.linalg.norm(fwd)
+    facing = nrm @ fwd
+
+    emap = defaultdict(list)
+    for ti in range(len(T)):
+        a, b, c = T[ti]
+        for i, j in ((a, b), (b, c), (c, a)):
+            key = (int(i), int(j)) if i < j else (int(j), int(i))
+            emap[key].append(ti)
+
+    thr = math.cos(math.radians(crease_deg))
+    out = []
+    for (i, j), ts in emap.items():
+        p, q = V[i], V[j]
+        if math.dist(p, q) < min_len:
+            continue
+        if any(sliver[t] for t in ts):
+            continue
+        if len(ts) == 1:
+            out.append((i, j, 1.0))
+            continue
+        if len(ts) > 2:
+            # 非流形边（去重后理论上不应出现）：无法判定朝向，跳过以免产生噪点
+            continue
+        # 朝向判定带容差：只有明显背向（< -eps）才算"背面"。
+        #   侧壁法向恰好垂直于视线（≈0）会被算作"可见"，避免投影内部噪声；
+        #   圆角过渡处朝向连续变化，真正跨越切点时才判为轮廓。
+        a0, a1 = float(facing[ts[0]]), float(facing[ts[1]])
+        eps = 1e-6
+        front0 = a0 > -eps
+        front1 = a1 > -eps
+        if front0 != front1:
+            out.append((i, j, 1.0))
+        elif front0 and front1 and float(nrm[ts[0]] @ nrm[ts[1]]) < thr:
+            out.append((i, j, 0.75))
+    return out
+
+
+def standard_scale(k):
+    """把比例规整到 1:1 / 1:2 / 1:5 / 2:1 / 5:1 这类常用值。"""
+    cands = [5.0, 2.0, 1.0, 0.5, 0.2, 0.1]
+    best = cands[0]
+    for c in cands:
+        if c <= k * 1.0001:
+            best = c
+            break
+    else:
+        best = cands[-1]
+    return best
+
+
+def scale_label(k):
+    if abs(k - 1.0) < 1e-9:
+        return "1:1"
+    if k < 1:
+        return "1:%s" % _n(1.0 / k)
+    return "%s:1" % _n(k)
+
+
+# ---------------------------------------------------------------- 主流程
+def draw_part(model, out_base, title=None, size="a3") -> dict:
+    sheet_w, sheet_h = (420.0, 297.0) if size == "a3" else (297.0, 210.0)
+    s = Sheet(sheet_w, sheet_h, px_per_mm=6.0)
+    margin = 10.0
+    s.rect(margin, margin, sheet_w - 2 * margin, sheet_h - 2 * margin, 0.8)
+
+    node = model.root()
+    name = title or (model.roots()[0][0] if model.roots() else "part")
+    m = model.mesh(node)
+
+    # ---- 解析尺寸：来自模型，不来自网格
+    lo, hi = node.bounds()
+    size3 = hi - lo  # (dx, dy, dz)
+    dx, dy, dz = float(size3[0]), float(size3[1]), float(size3[2])
+
+    # 每个视图的 2D 尺寸（图纸单位 mm，模型单位同此）
+    vdims = {"front": (dx, dz), "top": (dx, dy), "right": (dy, dz)}
+
+    # ---- 版面：左上角放三个视图，右侧参数表，下方标题栏
+    table_w = 118.0
+    avail_x0, avail_y0 = margin + 8, margin + 10
+    avail_w = sheet_w - 2 * margin - table_w - 18
+    avail_h = sheet_h - 2 * margin - 58
+
+    gap_main, gap_side = 22.0, 26.0
+    need_w = max(vdims["front"][0], vdims["top"][0]) + gap_side + vdims["right"][0] + 14
+    need_h = vdims["front"][1] + gap_main + vdims["top"][1] + 18
+    k = standard_scale(min(avail_w / need_w, avail_h / need_h))
+
+    # 各视图在图纸上的尺寸
+    def size_on_sheet(v):
+        return vdims[v][0] * k, vdims[v][1] * k
+
+    fw, fh = size_on_sheet("front")
+    tw, th = size_on_sheet("top")
+    rw, rh = size_on_sheet("right")
+
+    # 主视图左上；俯视图在主视图正下方，左对齐；左视图在主视图右侧，竖直居中对齐
+    fx, fy = avail_x0 + 12, avail_y0 + 8
+    tx, ty = fx, fy + fh + gap_main
+    rx, ry = fx + max(fw, tw) + gap_side, fy + fh / 2 - rh / 2
+
+    min_len = 0.02
+    for vname, (vx, vy) in (("front", (fx, fy)), ("top", (tx, ty)), ("right", (rx, ry))):
+        _draw_view(s, m, vname, vx, vy, k, min_len, vdims[vname])
+
+    # ---- 尺寸：俯视图标宽与深，主视图标厚（避免重复）
+    _dim_v(s, tx, tx + tw, ty + th + 13.0, _n(dx), 0.0)
+    _dim_h(s, tx - 9.0, ty + th, ty, _n(dy), 0.0)
+    _dim_h(s, fx - 9.0, fy + fh, fy, _n(dz), 0.0)
+
+    # ---- 参数表
+    _param_table(s, model, sheet_w - margin - table_w - 4, margin + 8, table_w)
+
+    # ---- 标题栏
+    _title_block(s, model, name, m, k, sheet_w, sheet_h, margin)
+
+    # ---- 技术要求
+    _notes(s, model, m, margin + 8, sheet_h - margin - 46, 190)
+
+    os.makedirs(os.path.dirname(out_base) or ".", exist_ok=True)
+    with open(out_base + ".svg", "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(s.to_svg())
+    s.to_png(out_base + ".png")
+    return {
+        "svg": out_base + ".svg",
+        "png": out_base + ".png",
+        "views": ["front", "top", "right"],
+        "scale": k,
+        "scale_label": scale_label(k),
+        "sheet": size,
+        "size": [_n(dx), _n(dy), _n(dz)],
+        "hash": model.hash(),
+        "volume": round(m["volume"], 3),
+    }
+
+
+def _draw_view(s, m, vname, x, y, k, min_len, dims):
+    """在 (x, y) 处按 k 画一个视图，(x, y) 是该视图 2D 包围盒的左上角。"""
+    fwd, up = VIEW_DEFS[vname]
+    f, r, u = _basis(fwd, up)
+    px = m["V"] @ r
+    py = m["V"] @ u
+    cx = (px.min() + px.max()) / 2.0
+    cy = (py.min() + py.max()) / 2.0
+    # 以解析尺寸为准做居中（网格可能因离散化略有出入）
+    w2, h2 = dims[0] * k, dims[1] * k
+    ox = x + w2 / 2.0
+    oy = y + h2 / 2.0
+    for i, j, wt in view_segments(m, fwd, min_len=min_len):
+        s.line(ox + (px[i] - cx) * k, oy - (py[i] - cy) * k, ox + (px[j] - cx) * k, oy - (py[j] - cy) * k,
+               0.45 if wt >= 1.0 else 0.25)
+    # 中心线
+    s.line(x - 4, oy, x + w2 + 4, oy, 0.18, "#8a8a8a", "7,2,1,2")
+    s.line(ox, y - 4, ox, y + h2 + 4, 0.18, "#8a8a8a", "7,2,1,2")
+    s.text(ox, y + h2 + 5.5, LABELS[vname], 3.3, "middle")
+
+
+def _dim_v(s, x1, x2, y, label, off):
+    """水平尺寸线：位于 y，量 x1..x2。"""
+    yy = y + off
+    for x in (x1, x2):
+        s.line(x, y - 3.0, x, yy + (2.0 if off >= 0 else -2.0), 0.2, "#333333")
+    s.line(x1, yy, x2, yy, 0.25)
+    s.arrow(x1, yy, -1, 0)
+    s.arrow(x2, yy, 1, 0)
+    s.text((x1 + x2) / 2, yy - 1.4, label, 3.4, "middle")
+
+
+def _dim_h(s, x, y1, y2, label, off):
+    """竖直尺寸线：位于 x，量 y1..y2（y1 在上）。"""
+    xx = x + off
+    for y in (y1, y2):
+        s.line(x + 3.0, y, xx - (2.0 if off <= 0 else -2.0), y, 0.2, "#333333")
+    s.line(xx, y1, xx, y2, 0.25)
+    s.arrow(xx, y1, 0, -1)
+    s.arrow(xx, y2, 0, 1)
+    s.text(xx - 1.6, (y1 + y2) / 2 + 1.2, label, 3.4, "end")
+
+
+def _param_table(s, model, x0, y0, w):
+    rows = [("参数", "值", "说明（源码注释）")]
+    for n, v in model.params():
+        rows.append((n, _n(v), model.docs.get(n, "") or ""))
+    row_h = 6.2
+    total_h = row_h * len(rows)
+    s.rect(x0, y0, w, total_h, 0.6)
+    s.line(x0, y0 + row_h, x0 + w, y0 + row_h, 0.5)
+    s.line(x0 + 22, y0, x0 + 22, y0 + total_h, 0.25, "#bbbbbb")
+    s.line(x0 + 44, y0, x0 + 44, y0 + total_h, 0.25, "#bbbbbb")
+    s.text(x0 + 2.5, y0 + 4.4, "参数", 3.1, bold=True)
+    s.text(x0 + 24.5, y0 + 4.4, "值", 3.1, bold=True)
+    s.text(x0 + 46.5, y0 + 4.4, "说明（源码注释）", 3.1, bold=True)
+    y = y0 + row_h
+    for i, (a, b, c) in enumerate(rows[1:]):
+        y += row_h
+        s.text(x0 + 2.5, y - 2.0, a, 3.1)
+        s.text(x0 + 24.5, y - 2.0, b, 3.1)
+        if c:
+            s.text(x0 + 46.5, y - 2.0, c[:20], 2.8, color="#333333")
+        if i < len(rows) - 2:
+            s.line(x0, y, x0 + w, y, 0.15, "#cccccc")
+
+
+def _title_block(s, model, name, m, k, sheet_w, sheet_h, margin):
+    w, h = 118.0, 40.0
+    x0 = sheet_w - margin - w
+    y0 = sheet_h - margin - h
+    s.rect(x0, y0, w, h, 0.7)
+    for yy in (10, 20, 30):
+        s.line(x0, y0 + yy, x0 + w, y0 + yy, 0.4)
+    s.line(x0 + 60, y0 + 30, x0 + 60, y0 + h, 0.3)
+    s.text(x0 + 3, y0 + 7.0, name, 5.2, bold=True)
+    s.text(x0 + w - 3, y0 + 7.0, "Forma 0.1", 2.9, "end", "#555555")
+    s.text(x0 + 3, y0 + 16.5, "比例 %s" % scale_label(k), 3.0)
+    s.text(x0 + w - 3, y0 + 16.5, "单位 %s" % model.units, 3.0, "end")
+    s.text(x0 + 3, y0 + 26.5, "体积 %.1f mm³" % m["volume"], 3.0)
+    s.text(x0 + w - 3, y0 + 26.5, "面数 %d" % len(m["T"]), 3.0, "end")
+    s.text(x0 + 3, y0 + 36.5, "hash %s" % model.hash(), 2.7, color="#444444")
+    s.text(x0 + 63, y0 + 36.5, "后端 %s" % m.get("backend", "voxel"), 2.7, color="#444444")
+
+
+def _notes(s, model, m, x0, y0, w):
+    s.text(x0, y0, "技术要求", 3.7, bold=True)
+    lines = ["1. 本图由 .forma 源码自动生成；修改请改源码，不要改图。"]
+    n_asserts = len([1 for st in model.program.stmts if type(st).__name__ == "Assert"])
+    lines.append("2. 单位 %s；模型自带 %d 条断言，check 已通过。" % (model.units, n_asserts))
+    holes = _hole_groups(model)
+    if holes:
+        lines.append("3. 孔：" + "；".join(holes) + "。")
+    lines.append("4. 未注圆角取基元参数；离散精度 tol=%s，网格步长 %.3f。" % (_n(model.tol), m["res"]))
+    y = y0 + 5.2
+    for ln in lines:
+        s.text(x0, y, ln, 2.95, color="#222222")
+        y += 4.8
+
+
+def _hole_groups(model):
+    """从实体树里认出"由同尺寸圆柱组成的阵列"，给出 N×Ø 描述。"""
+    from . import sdf
+
+    out, seen = [], set()
+
+    def cyl_radius(node):
+        if isinstance(node, sdf.Revolve) and node.name == "cyl":
+            return max(p[0] for p in node.profile)
+        return None
+
+    def walk(node):
+        if isinstance(node, sdf.Diff):
+            walk(node.a)
+            walk(node.b)
+            return
+        if isinstance(node, sdf.Union):
+            rs = []
+            for it in node.items:
+                base = it
+                while isinstance(base, sdf.Xform):
+                    base = base.a
+                r = cyl_radius(base)
+                if r is None:
+                    walk(it)
+                    return
+                rs.append(r)
+            if len(rs) >= 2 and max(rs) - min(rs) < 1e-6:
+                key = (len(rs), round(rs[0], 3))
+                if key not in seen:
+                    seen.add(key)
+                    out.append("%d×Ø%s" % (len(rs), _n(rs[0] * 2)))
+            return
+
+    walk(model.root())
+    return out

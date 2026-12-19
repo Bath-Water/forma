@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Forma 构建产物与缓存（都可由源码重建）
+out/*.stl
+out/*.3mf
+out/*.obj
+out/*.fma
+out/*.svg
+out/_*/
+.tmp_pack/
+
+# 可选依赖（manifold 后端）：pip install manifold3d 即可，不入库
+vendor/
+
+# Rust 构建产物
+rust/target/
+Cargo.lock.bak
+
+# 临时
+_dl/
+*.log

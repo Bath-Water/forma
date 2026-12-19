@@ -1,0 +1,62 @@
+[
+  {
+    "part": "disc",
+    "backend": "voxel",
+    "volume": 47287.10630481272,
+    "ref": 47551.14640473511,
+    "err_pct": 0.5552759920339166,
+    "triangles": 90948,
+    "res": 0.8,
+    "genus": null,
+    "seconds": 0.7993381023406982,
+    "hash": "35beae7b04f7d342"
+  },
+  {
+    "part": "disc",
+    "backend": "manifold",
+    "volume": 47483.75730110513,
+    "ref": 47551.14640473511,
+    "err_pct": 0.14171919864222726,
+    "triangles": 138160,
+    "res": 0.8,
+    "genus": 8,
+    "seconds": 34.69947695732117,
+    "hash": "35beae7b04f7d342"
+  },
+  {
+    "part": "bracket",
+    "backend": "voxel",
+    "volume": 41935.301902124076,
+    "ref": null,
+    "err_pct": null,
+    "triangles": 103704,
+    "res": 0.5714285714285714,
+    "genus": null,
+    "seconds": 2.7567718029022217,
+    "hash": "4ee9e0435d47e470"
+  },
+  {
+    "part": "flange",
+    "backend": "voxel",
+    "volume": 85119.15414324665,
+    "ref": 85250.25824781263,
+    "err_pct": 0.15378734007453201,
+    "triangles": 131756,
+    "res": 0.6428571428571429,
+    "genus": null,
+    "seconds": 2.5206122398376465,
+    "hash": "8c61b32c32f09adb"
+  },
+  {
+    "part": "flange",
+    "backend": "manifold",
+    "volume": 85206.3079133732,
+    "ref": 85250.25824781263,
+    "err_pct": 0.05155448832972911,
+    "triangles": 230328,
+    "res": 0.6428571428571429,
+    "genus": 7,
+    "seconds": 109.03683543205261,
+    "hash": "8c61b32c32f09adb"
+  }
+]

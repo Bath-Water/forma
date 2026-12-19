@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Forma CAD tools",
+    "description": "Connects the Forma programmatic CAD toolkit: outline, patch, check, build, render.",
+    "detail": "docs/DETAIL.md"
+  }
+}

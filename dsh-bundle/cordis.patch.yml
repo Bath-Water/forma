@@ -1,0 +1,14 @@
+# Forma：把 CAD 工具接成 MCP。
+# 若 Python 路径或仓库位置变了，只需改这里的 command / args / cwd。
+- insert:
+    - id: forma-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: forma
+        transport: stdio
+        command: 'C:\Users\bambo\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe'
+        args:
+          - 'C:\Users\bambo\Documents\deepseek-harness\default-workspace\cad-format\mcp_server.py'
+        cwd: 'C:\Users\bambo\Documents\deepseek-harness\default-workspace\cad-format'
+        # 连接失败时不阻断启动：宁可少几个工具，也不要起不来
+        failOnStartupError: false

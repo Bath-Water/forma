@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Forma CAD 工具",
+    "description": "把 Forma 的程序化 CAD 工具接入：看摘要、改参数、跑断言、导出几何、渲染三视图。",
+    "detail": "docs/DETAIL.md"
+  }
+}
