@@ -163,9 +163,14 @@ def cmd_build(args):
     os.makedirs(args.out, exist_ok=True)
     stem = os.path.splitext(os.path.basename(args.file))[0]
     formats = [f.strip() for f in args.formats.split(",") if f.strip()]
+    only_assembly = getattr(args, "only_assembly", False)
+    built = []
     for name, node in roots:
         base = stem if len(roots) == 1 else name
         m = model.mesh(node)
+        built.append((base, m))
+        if only_assembly:
+            continue
         lo, hi = node.bounds()
         for f in formats:
             out.export(os.path.join(args.out, "%s.%s" % (base, f)), m, f, base)
@@ -183,6 +188,16 @@ def cmd_build(args):
                     "bbox": [[round(float(x), 3) for x in lo], [round(float(x), 3) for x in hi]],
                     "hash": model.hash(),
                 }
+            )
+        )
+    if getattr(args, "assembly", False) and len(built) >= 1:
+        # 一个 3MF 里放多个 object：保留零件边界，也能整体预览
+        path = os.path.join(args.out, "%s.3mf" % stem)
+        with open(path, "wb") as fh:
+            fh.write(out.three_mf_bytes_multi(built, name=stem))
+        print(
+            json.dumps(
+                {"assembly": path, "objects": [b[0] for b in built], "total_triangles": sum(len(b[1]["T"]) for b in built)}
             )
         )
     return 0
@@ -395,6 +410,8 @@ def main(argv=None):
     b.add_argument("--out", default=".")
     b.add_argument("--formats", default="stl,3mf,png")
     b.add_argument("--backend", default=None, help="auto / voxel / manifold")
+    b.add_argument("--assembly", action="store_true", help="把所有根实体写进一个多对象 3MF")
+    b.add_argument("--only-assembly", action="store_true", help="只写多对象 3MF，不写单件文件")
     b.set_defaults(fn=cmd_build)
 
     dr = sub.add_parser("draw", help="出工程图（三视图 + 尺寸 + 参数表 + 标题栏）")

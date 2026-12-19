@@ -69,8 +69,11 @@ h_bore = cyl(d=DB, h=BL + 20).rot("x", 90).move([0, 0, HZ])
 rec1   = cyl(d=DS, h=ES).rot("x", 90).move([0,  BL/2 - ES/2, HZ])
 rec2   = cyl(d=DS, h=ES).rot("x", 90).move([0, -BL/2 + ES/2, HZ])
 h_hole = cyl(d=DM, h=PT + 2).move([-AX/2, -AY/2, PT/2])
+# 与 bearing-housing.forma 同一做法：一排两个，再镜像 → 共 4 个
+h_row  = linear(h_hole, n=2, step=[AX, 0, 0])
+h_feet = h_row + h_row.mirror("zx")
 
-housing = h_body - h_bore - rec1 - rec2 - (h_hole + h_hole.mirror("zx") + h_hole.mirror("yz"))
+housing = h_body - h_bore - rec1 - rec2 - h_feet
 
 # ============================================================
 # 零件 3：轴

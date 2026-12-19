@@ -63,6 +63,28 @@
 | `shaft.forma` | 轴 | 25 496 mm³ |
 | `assembly.forma` | 三者按名义尺寸装配 + 干涉检查 | — |
 
+### 3D 模型（`out/bearing/`）
+
+| 文件 | 内容 | 三角面 | 大小 |
+|---|---|---|---|
+| `bearing-6202.stl` / `.3mf` | 轴承（居中于原点） | 120 608 | 6.03 MB / 1.17 MB |
+| `bearing-housing.stl` / `.3mf` | 轴承座 | 95 236 | 4.76 MB / 0.99 MB |
+| `shaft.stl` / `.3mf` | 轴 | 36 552 | 1.83 MB / 0.39 MB |
+| `assembly.3mf` | **装配体**：一个文件 3 个 object | 252 396 | 2.56 MB |
+| `assembly.png` | 装配等轴测图（按零件着色） | — | 66 KB |
+
+STL 是二进制格式，MM 单位；3MF 带零件名、单位 `millimeter`，可直接拖进切片软件或
+Windows 3D 查看器。装配体 3MF 里每个零件是独立 `<object>`，可以单独选中。
+
+```bash
+python -m forma build examples/bearing/bearing-6202.forma   --out out/bearing --formats stl,3mf,png
+python -m forma build examples/bearing/bearing-housing.forma --out out/bearing --formats stl,3mf,png
+python -m forma build examples/bearing/shaft.forma          --out out/bearing --formats stl,3mf,png
+python -m forma build examples/bearing/assembly.forma       --out out/bearing --formats 3mf --assembly --only-assembly
+python examples/bearing/render_assembly.py                   # 装配等轴测图
+python tests/verify_models.py                                # 校验：三角数 / 包围盒 / 体积 / 对象数
+```
+
 ```bash
 python -m forma check examples/bearing/bearing-6202.forma
 python -m forma check examples/bearing/bearing-housing.forma

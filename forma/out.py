@@ -56,18 +56,27 @@ def write_obj(path, m):
             fh.write("f %d %d %d\n" % (t[0] + 1, t[1] + 1, t[2] + 1))
 
 
-def three_mf_bytes(m, name="part") -> bytes:
-    V, T = m["V"], m["T"]
+def three_mf_bytes_multi(items, name="assembly") -> bytes:
+    """把多个零件写进一个 3MF（每个零件一个 object，保留零件边界）。"""
+    if not items:
+        raise FormaError("3MF 没有可写入的零件", code="E_EMPTY")
     parts = [
         '<?xml version="1.0" encoding="UTF-8"?>\n',
         '<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">\n',
         "<metadata name=\"Title\">%s</metadata>\n" % _xml(name),
-        '<resources><object id="1" type="model"><mesh><vertices>\n',
+        "<resources>\n",
     ]
-    parts += ['<vertex x="%.5f" y="%.5f" z="%.5f"/>\n' % (v[0], v[1], v[2]) for v in V]
-    parts.append("</vertices><triangles>\n")
-    parts += ['<triangle v1="%d" v2="%d" v3="%d"/>\n' % (t[0], t[1], t[2]) for t in T]
-    parts.append("</triangles></mesh></object></resources>\n<build><item objectid=\"1\"/></build>\n</model>\n")
+    for idx, (obj_name, m) in enumerate(items, start=1):
+        V, T = m["V"], m["T"]
+        parts.append('<object id="%d" name="%s" type="model"><mesh><vertices>\n' % (idx, _xml(obj_name)))
+        parts += ['<vertex x="%.5f" y="%.5f" z="%.5f"/>\n' % (v[0], v[1], v[2]) for v in V]
+        parts.append("</vertices><triangles>\n")
+        parts += ['<triangle v1="%d" v2="%d" v3="%d"/>\n' % (t[0], t[1], t[2]) for t in T]
+        parts.append("</triangles></mesh></object>\n")
+    parts.append("</resources>\n<build>\n")
+    for idx in range(1, len(items) + 1):
+        parts.append('<item objectid="%d"/>\n' % idx)
+    parts.append("</build>\n</model>\n")
     model = "".join(parts)
 
     ct = (
@@ -84,16 +93,19 @@ def three_mf_bytes(m, name="part") -> bytes:
     )
     buf = BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        # 固定时间戳，保证同样几何得到同样的 3MF 字节
-        for name, data in (
+        for cname, data in (
             ("[Content_Types].xml", ct),
             ("_rels/.rels", rels),
             ("3D/3dmodel.model", model),
         ):
-            info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            info = zipfile.ZipInfo(cname, date_time=(1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
             z.writestr(info, data)
     return buf.getvalue()
+
+
+def three_mf_bytes(m, name="part") -> bytes:
+    return three_mf_bytes_multi([(name, m)], name)
 
 
 def write_3mf(path, m, name="part"):
