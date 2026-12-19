@@ -50,6 +50,9 @@ git archive --format=zip -o forma-0.1.zip HEAD
 | `vendor/` | manifold3d wheel 与扩展 | `pip install manifold3d` |
 | `rust/target/` | Rust 构建产物 | `cargo build --release` |
 
+已验证：把仓库导出成干净目录后，`tests/conformance.py` 仍是 12/12，
+`forma check` / `forma build` 均可直接运行（缺 `vendor/` 时自动回落到 voxel 后端）。
+
 ## 之后怎么继续提交
 
 ```powershell
