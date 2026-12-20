@@ -31,9 +31,14 @@ def _num(v):
     return s
 
 
-def load_model(src):
+def _base_dir(path):
+    """import ??????????????????"""
+    return os.path.dirname(os.path.abspath(path)) if path else None
+
+
+def load_model(src, base_dir=None):
     prog = parse(src)
-    ev = Evaluator(prog)
+    ev = Evaluator(prog, base_dir=base_dir)
     model = ev.run()
     return model, ev
 
@@ -43,7 +48,7 @@ def cmd_check(args):
     if getattr(args, "backend", None):
         os.environ["FORMA_BACKEND"] = args.backend
     src = _read(args.file)
-    model, ev = load_model(src)
+    model, ev = load_model(src, _base_dir(args.file))
     results = ev.check()
     fails = sum(1 for r in results if not r["ok"])
     if args.json:
@@ -93,7 +98,7 @@ def cmd_outline(args):
     if getattr(args, "backend", None):
         os.environ["FORMA_BACKEND"] = args.backend
     src = _read(args.file)
-    model, ev = load_model(src)
+    model, ev = load_model(src, _base_dir(args.file))
     ev.check()
     if args.json:
         print(
@@ -147,6 +152,10 @@ def cmd_outline(args):
         for r in model.asserts:
             s.append("  line %-3d %s" % (r["line"], r["text"]))
     s.append("# roots: %s" % ", ".join(n for n, _ in model.roots()))
+    if getattr(model, "imports", None):
+        s.append("# imports (%d)" % len(model.imports))
+        for alias, path, h in model.imports:
+            s.append("  %-12s %s  @%s" % (alias, path, h[:8]))
     print("\n".join(s))
     return 0
 
@@ -155,7 +164,7 @@ def cmd_build(args):
     if getattr(args, "backend", None):
         os.environ["FORMA_BACKEND"] = args.backend
     src = _read(args.file)
-    model, ev = load_model(src)
+    model, ev = load_model(src, _base_dir(args.file))
     ev.check()
     roots = model.roots()
     if not roots:
@@ -204,8 +213,8 @@ def cmd_build(args):
 
 
 def cmd_diff(args):
-    ma, _ = load_model(_read(args.a))
-    mb, _ = load_model(_read(args.b))
+    ma, _ = load_model(_read(args.a), _base_dir(args.a))
+    mb, _ = load_model(_read(args.b), _base_dir(args.b))
     items = []
     for n, va in ma.params():
         vb = mb.get(n)
@@ -253,7 +262,7 @@ def cmd_patch(args):
     new_src = editmod.apply_ops(src, ops)
     out = {"file": args.file, "changed": new_src != src}
     try:
-        model, ev = load_model(new_src)
+        model, ev = load_model(new_src, _base_dir(args.file))
         results = ev.check() if not args.no_check else []
         out["check"] = {
             "ok": all(r["ok"] for r in results) if results else True,
@@ -299,7 +308,7 @@ def cmd_draw(args):
 
         os.environ["FORMA_BACKEND"] = "manifold" if ManifoldBackend.available() else "voxel"
     src = _read(args.file)
-    model, ev = load_model(src)
+    model, ev = load_model(src, _base_dir(args.file))
     ev.check()
     stem = os.path.splitext(os.path.basename(args.file))[0]
     base = args.output or os.path.join(args.out or ".", stem)

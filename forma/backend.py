@@ -101,8 +101,19 @@ class ManifoldBackend:
 
         # Manifold 约定：外正内负，与 Forma 一致；但其 level_set 把 f>0 视为实体，
         # 因此这里取反（实测：r=10 的球取反后体积 4177，误差 0.3%）。
+        #
+        # level_set 是**逐点回调**（disc 实测约 59 万次），求值方式决定总耗时：
+        #   grid     预采样 + 三线性插值，4.6s，体积误差 0.20%
+        #   codegen  展开成直线代码，15.2s，误差 0.14%（与 tree 完全一致）
+        #   tree     解释实体树，34.3s，误差 0.14%
+        # 默认 grid；需要"逐点精确"时用 FORMA_SDF=codegen。
+        from .fastpath import make_evaluator
+
+        mode = os.environ.get("FORMA_SDF", "grid")
+        ev = make_evaluator(node, mode, res=res)
+
         def sdf(x, y, z):
-            return -node.eval1(x, y, z)
+            return -ev(x, y, z)
 
         man = m3d.Manifold.level_set(sdf, [bmin[0], bmin[1], bmin[2], bmax[0], bmax[1], bmax[2]], res, 0.0)
         if man.is_empty():

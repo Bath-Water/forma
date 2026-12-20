@@ -9,12 +9,13 @@ from __future__ import annotations
 import difflib
 import hashlib
 import math
+import os
 
 import numpy as np
 
 from . import sdf
 from .errors import FormaError
-from .parser import UNITS, Assert, Export, Bind, Bin, Call, ListE, Meth, Name, Num, Str, Un, parse
+from .parser import UNITS, Assert, Bind, Bin, Call, Export, Import, ListE, Meth, Name, Num, Str, Un, parse
 
 REQUIRED = object()
 N_PROFILE = 64
@@ -138,6 +139,7 @@ class Model:
         self.exports = []
         self.tags = {}
         self._cache = {}
+        self.imports = []      # [(alias, 相对路径, 模块 hash)]
 
     def get(self, name):
         for n, v in self.values:
@@ -165,6 +167,8 @@ class Model:
 
     def hash(self):
         parts = ["forma/0.1", "units=%s" % self.units]
+        for alias, path, h in self.imports:
+            parts.append("import %s=%s@%s" % (alias, path, h))
         for n, v in self.values:
             if isinstance(v, sdf.Node):
                 parts.append("%s=%s" % (n, v.sig()))
@@ -184,13 +188,15 @@ class Model:
 
 # ---------------------------------------------------------------- 求值
 class Evaluator:
-    def __init__(self, program):
+    def __init__(self, program, base_dir=None, stack=None):
         self.program = program
         self.model = Model(program)
         self.env = {"pi": math.pi, "e": math.e}
         self.uf = UNITS[self.model.units][1]
         self.funcs = _build_funcs(self)
         self.methods = _build_methods()
+        self.base_dir = base_dir
+        self.stack = set(stack or ())
 
     def run(self):
         for st in self.program.stmts:
@@ -202,11 +208,57 @@ class Evaluator:
                 self.model.values.append((st.name, v))
                 if st.doc:
                     self.model.docs[st.name] = st.doc
+            elif isinstance(st, Import):
+                self._do_import(st)
             elif isinstance(st, Export):
                 if st.name not in self.env:
                     raise FormaError("export 引用了未定义的名字 %r" % st.name, st.line, code="E_NAME", hint="先写 %s = ..." % st.name)
                 self.model.exports.append(st.name)
         return self.model
+
+    # -- import：只带进几何，不带进参数（封装）
+    def _do_import(self, st: Import):
+        if not self.base_dir:
+            raise FormaError(
+                "import 需要文件上下文", st.line, code="E_IMPORT",
+                hint="从文件加载（forma check xxx.forma）或传入 base_dir；内联源码无法确定相对路径",
+            )
+        target = st.path if os.path.isabs(st.path) else os.path.join(self.base_dir, st.path)
+        ap = os.path.abspath(target)
+        if ap in self.stack:
+            raise FormaError(
+                "循环 import：%s" % st.path, st.line, code="E_IMPORT", hint="检查两个文件是否互相 import"
+            )
+        if not os.path.exists(ap):
+            raise FormaError(
+                "找不到被 import 的文件 %s" % st.path, st.line, code="E_IMPORT",
+                hint="路径相对当前文件所在目录：%s" % self.base_dir,
+            )
+        with open(ap, "r", encoding="utf-8") as fh:
+            src = fh.read()
+        prog = parse(src)
+        mod = Evaluator(prog, base_dir=os.path.dirname(ap), stack=self.stack | {ap}).run()
+        # 只把**显式 export** 的零件带出来：没有 export 的文件不该被静默导入
+        roots = [(n, mod.get(n)) for n in mod.exports if isinstance(mod.get(n), sdf.Node)]
+        if not roots:
+            raise FormaError(
+                "被 import 的文件没有任何 export：%s" % st.path, st.line, code="E_IMPORT",
+                hint="在被引用文件里写 export 零件名",
+            )
+        alias = st.alias or os.path.splitext(os.path.basename(ap))[0]
+        if len(roots) == 1:
+            bound = [(alias, roots[0][1])]
+            names = [alias]
+        else:
+            # 多个导出：绑定成 别名_零件名，避免覆盖
+            bound = [("%s_%s" % (alias, rn), node) for rn, node in roots]
+            names = [k for k, _ in bound]
+        for key, node in bound:
+            self.env[key] = node
+            self.model.values.append((key, node))
+        self.model.imports.append((alias, st.path, mod.hash()))
+        for key in names:
+            self.model.docs.setdefault(key, "import %s" % st.path)
 
     def check(self):
         out = []
@@ -652,20 +704,20 @@ def unparse(e):
     return str(e)
 
 
-def evaluate(src: str) -> Model:
+def evaluate(src: str, base_dir: str | None = None) -> Model:
     prog = parse(src)
-    ev = Evaluator(prog)
+    ev = Evaluator(prog, base_dir=base_dir)
     return ev.run()
 
 
-def evaluate_full(src: str):
+def evaluate_full(src: str, base_dir: str | None = None):
     """返回 (model, evaluator)，便于再跑断言。"""
     prog = parse(src)
-    ev = Evaluator(prog)
+    ev = Evaluator(prog, base_dir=base_dir)
     model = ev.run()
     return model, ev
 
 
 def load(path: str) -> Model:
     with open(path, "r", encoding="utf-8") as fh:
-        return evaluate(fh.read())
+        return evaluate(fh.read(), base_dir=os.path.dirname(os.path.abspath(path)))

@@ -46,7 +46,7 @@ BP = {
 POSTFIX_BP = 12
 UNARY_BP = 9
 
-KEYWORDS = {"forma", "units", "res", "tol", "assert", "export", "and", "or", "not"}
+KEYWORDS = {"forma", "units", "res", "tol", "assert", "export", "import", "as", "and", "or", "not"}
 
 
 # ---------------------------------------------------------------- 词法
@@ -277,6 +277,13 @@ class Export:
 
 
 @dataclass
+class Import:
+    path: str
+    alias: str | None
+    line: int
+
+
+@dataclass
 class Program:
     version: str = "0.1"
     units: str = "mm"
@@ -397,6 +404,20 @@ class Parser:
                         raise FormaError("export 的消息必须是字符串", t.line, t.col)
                     msg = t.val
                 prog.stmts.append(Export(name, msg, ln))
+                self.end_stmt()
+                continue
+            if self.at_id("import"):
+                ln = self.bump().line
+                t = self.bump()
+                if t.kind != "STR":
+                    raise FormaError(
+                        "import 后跟文件路径字符串", t.line, t.col, hint='例如 import "parts/shaft.forma" as shaft'
+                    )
+                alias = None
+                if self.at_id("as"):
+                    self.bump()
+                    alias = self.expect_id("as 后跟名字")
+                prog.stmts.append(Import(t.val, alias, ln))
                 self.end_stmt()
                 continue
             t = self.peek()

@@ -224,6 +224,20 @@ impl Parser {
                 self.end_stmt()?;
                 continue;
             }
+            if self.at_ident("import") {
+                let at = self.bump();
+                let t = self.bump();
+                if !matches!(t.tk, Tk::Str(_)) {
+                    return Err(FErr::at("E_SYNTAX", t.line, t.col, "import 后跟文件路径字符串")
+                        .hint("例如 import \"parts/shaft.forma\" as shaft"));
+                }
+                if self.at_ident("as") {
+                    self.bump();
+                    let _ = self.expect_ident("as 后跟名字")?;
+                }
+                return Err(FErr::at("E_IMPORT", at.line, at.col, "Rust 实现暂不支持 import（v0.2 草案）")
+                    .hint("用 Python 参考实现打开该文件，或把零件直接写进当前文件"));
+            }
             // 赋值
             let t = self.peek().clone();
             if let Tk::Ident(name) = &t.tk {

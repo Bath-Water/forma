@@ -31,12 +31,15 @@ cd rust && cargo build --release
 
 | 后端 | 特点 | 圆盘实测 |
 |---|---|---|
-| `voxel`（默认） | 纯 numpy，零依赖 | 0.80 s，误差 0.56% |
-| `manifold` | Manifold 的 BCC level-set，**保证流形 + 可报 genus** | 34.7 s，误差 0.14%，`genus=8` |
+| `voxel`（默认） | 纯 numpy，零依赖 | 0.84 s，误差 0.51% |
+| `manifold` | Manifold 的 BCC level-set，**保证流形 + 可报 genus** | 4.5 s，误差 0.23%，`genus=8` |
 
 ```bash
 python -m forma build examples/disc.forma --out out --formats stl --backend manifold
 ```
+
+manifold 的耗时几乎全在逐点求值上，可用 `FORMA_SDF` 换求值方式：
+`grid`（默认，4.5 s）/ `codegen`（15.2 s，逐点精确）/ `tree`（34.3 s，最初的实现）。
 
 `manifold3d` 的 wheel 已解包在 `vendor/`（含其自带的 MSVC 运行时），离线可用。
 

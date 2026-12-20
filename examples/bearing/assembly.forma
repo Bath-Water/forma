@@ -3,115 +3,32 @@ units mm
 tol 0.05
 
 # ============================================================
-# 6202 轴承组：轴 + 轴承 + 轴承座
+# 6202 轴承组：装配
 #
-# 三个零件在本文件里各自建模并按名义尺寸装配，用来做**干涉与配合检查**。
-#
-# v0.1 没有 import / 装配约束，所以这里把三个零件重写了一遍；
-# 装配关系用显式变换表达（同轴 + 中心高 40），靠"交集体积≈0"来验证。
-# 这是本版能做的最强校验：只要任何一个零件偏轴 0.5mm，交集体积就会上千 mm³。
+# 三个零件各自在自己的文件里建模，这里只负责"摆到位 + 校验"。
+# 装配关系用显式变换表达（同轴 + 中心高），用"交集体积≈0"验证：
+# 只要任何一个零件偏轴 0.5mm，Ø35 圆柱的交集就会上千 mm³，断言立刻炸。
 # ============================================================
 
-# ---------------- 公共 ----------------
-# 轴承外径（座孔名义尺寸）
-DB = 35
-# 轴承内孔
-DBI = 15
-# 轴承宽度
-BB = 11
+import "bearing-6202.forma" as bearing6202
+import "bearing-housing.forma" as housing_part
+import "shaft.forma" as shaft_part
+
 # 座孔中心高
 HZ = 40
-# 座体长度
-BL = 26
-# 轴颈长度
-LJ = 14
 
-# ============================================================
-# 零件 1：轴承 6202（简化环）
-# ============================================================
-BI = DBI / 2
-BO = DB / 2
-BC = 0.6
-prof_bearing = [
-    [BI,      -BB/2 + BC],
-    [BI + BC, -BB/2],
-    [BO - BC, -BB/2],
-    [BO,      -BB/2 + BC],
-    [BO,       BB/2 - BC],
-    [BO - BC,  BB/2],
-    [BI + BC,  BB/2],
-    [BI,       BB/2 - BC],
-]
-# 绕 Z 造环 → 绕 X 转 90° 轴线变 Y → 抬到中心高
-bearing = revolve(prof_bearing).rot("x", 90).move([0, 0, HZ])
-
-# ============================================================
-# 零件 2：轴承座（与 bearing-housing.forma 同一口径）
-# ============================================================
-PL = 120
-PW = 80
-PT = 10
-PR = 5
-DO = 55
-DS = 44
-ES = 3
-DM = 9
-AX = 90
-AY = 56
-CW = 46
-
-plate  = box(PL, PW, PT, r=PR).at([-PL/2, -PW/2, 0])
-column = box(CW, BL, HZ + 4, r=3).at([-CW/2, -BL/2, 0])
-boss   = cyl(d=DO, h=BL).rot("x", 90).move([0, 0, HZ])
-
-h_body = plate + column + boss
-h_bore = cyl(d=DB, h=BL + 20).rot("x", 90).move([0, 0, HZ])
-rec1   = cyl(d=DS, h=ES).rot("x", 90).move([0,  BL/2 - ES/2, HZ])
-rec2   = cyl(d=DS, h=ES).rot("x", 90).move([0, -BL/2 + ES/2, HZ])
-h_hole = cyl(d=DM, h=PT + 2).move([-AX/2, -AY/2, PT/2])
-# 与 bearing-housing.forma 同一做法：一排两个，再镜像 → 共 4 个
-h_row  = linear(h_hole, n=2, step=[AX, 0, 0])
-h_feet = h_row + h_row.mirror("zx")
-
-housing = h_body - h_bore - rec1 - rec2 - h_feet
-
-# ============================================================
-# 零件 3：轴
-# ============================================================
-DJ = 15
-DSJ = 22
-LS = 6
-DBODY = 20
-LB = 60
-DE = 16
-LE = 10
-L = LJ + LS + LB + LE
-C1 = 1
-
-prof_shaft = [
-    [0,           0],
-    [DJ/2 - C1,   0],
-    [DJ/2,        C1],
-    [DJ/2,        LJ],
-    [DSJ/2,       LJ],
-    [DSJ/2,       LJ + LS],
-    [DBODY/2,     LJ + LS],
-    [DBODY/2,     L - LE],
-    [DE/2,        L - LE],
-    [DE/2,        L - C1],
-    [DE/2 - C1,   L],
-    [0,           L],
-]
-# 轴颈居中：沿 Y 方向平移 LJ/2，轴心抬到中心高
-shaft = revolve(prof_shaft).rot("x", 90).move([0, LJ/2, HZ])
+# 轴承：轴线由 Z 转到 Y，再抬到中心高
+bearing = bearing6202.rot("x", 90).move([0, 0, HZ])
+# 轴承座：文件里已经按中心高 40 建好
+housing = housing_part
+# 轴：文件里已沿 Y 放好、轴颈居中，整体抬高到中心高
+shaft = shaft_part.move([0, 0, HZ])
 
 export bearing
 export housing
 export shaft
 
-# ============================================================
-# 装配校验
-# ============================================================
+# ---------------- 装配校验 ----------------
 # 轴承外圈与座孔名义相同：交集必须几乎为零（偏轴 0.5mm 就会上千 mm³）
 assert volume(bearing & housing) < 5, "轴承外圈与座孔干涉"
 # 轴颈与轴承内孔：同理
@@ -119,7 +36,7 @@ assert volume(shaft & bearing) < 5, "轴颈与轴承内孔干涉"
 # 轴穿过座孔但不碰座体
 assert volume(shaft & housing) < 5, "轴与座体干涉"
 
-# 轴向：轴承宽度必须小于座孔长度，轴承要能被端面挡住
+# 轴向：轴承宽度 11 小于座孔长度 26，能被端面挡住
 assert volume(bearing) > 0, "轴承不能为空"
 # 轴线沿 Y，所以包围盒是 (x, y, z) = (35, 11, 35)
-assert near(size(bearing), [DB, BB, DB], rel=0.01), "轴承安放后仍应是 Ø35×11"
+assert near(size(bearing), [35, 11, 35], rel=0.01), "轴承安放后仍应是 Ø35×11"

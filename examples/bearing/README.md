@@ -99,6 +99,13 @@ v0.1 没有装配约束，所以 `assembly.forma` 把三个零件重写一遍、
 （同轴、中心高 40），然后**用交集体积验证**：
 
 ```forma
+import "bearing-6202.forma" as bearing6202
+import "bearing-housing.forma" as housing_part
+import "shaft.forma" as shaft_part
+
+bearing = bearing6202.rot("x", 90).move([0, 0, 40])
+shaft   = shaft_part.move([0, 0, 40])
+
 assert volume(bearing & housing) < 5, "轴承外圈与座孔干涉"
 assert volume(shaft   & bearing) < 5, "轴颈与轴承内孔干涉"
 assert volume(shaft   & housing) < 5, "轴与座体干涉"
@@ -113,11 +120,13 @@ assert volume(shaft   & housing) < 5, "轴与座体干涉"
 
 ## 五、已知限制
 
-1. **没有 import**：三个零件在 `assembly.forma` 里是复制过来的。真实项目需要 `import`/`use`，
-   这是 v0.2 的事（也是本文件唯一显著冗余）。
-2. **没有公差与 PMI**：H7/k6 只能写在注释里，图纸上没有公差标注。
-3. **轴承是包络件**：不建滚道与钢球，因此质量、转动惯量只能按简化体估算。
-4. **无螺栓/挡圈等标准件**：安装孔只做了通孔。
+1. **没有公差与 PMI**：H7/k6 只能写在注释里，图纸上没有公差标注（v0.3 的 `drafting` 层）。
+2. **轴承是包络件**：不建滚道与钢球，因此质量、转动惯量只能按简化体估算。
+3. **无螺栓/挡圈等标准件**：安装孔只做了通孔。
+4. **没有装配约束求解**：摆位靠显式变换，不用 `mate`/`align`（v0.3）。
+
+> `assembly.forma` 已经用 `import` 引用三个零件文件，不再有几何复制：
+> 改轴承或轴，装配文件和干涉校验会自动跟着变（hash 也会变）。
 
 ## 六、为什么这三个零件适合放在一起演示
 
