@@ -5,24 +5,22 @@ tol 0.05
 # ============================================================
 # 6202 轴承组：装配
 #
-# 三个零件各自在自己的文件里建模，这里只负责"摆到位 + 校验"。
-# 装配关系用显式变换表达（同轴 + 中心高），用"交集体积≈0"验证：
-# 只要任何一个零件偏轴 0.5mm，Ø35 圆柱的交集就会上千 mm³，断言立刻炸。
+# 三个零件各自在自己的文件里建模，这里只声明"谁和谁同轴"。
+# mate() 用**回转轴**做约束：不选面、不选边，所以改座孔中心高或轴承宽度，
+# 装配关系会自动跟随，不需要重算坐标。
 # ============================================================
 
 import "bearing-6202.forma" as bearing6202
 import "bearing-housing.forma" as housing_part
 import "shaft.forma" as shaft_part
 
-# 座孔中心高
-HZ = 40
-
-# 轴承：轴线由 Z 转到 Y，再抬到中心高
-bearing = bearing6202.rot("x", 90).move([0, 0, HZ])
-# 轴承座：文件里已经按中心高 40 建好
+# 轴承座是基准件（座孔轴线 = 装配基准轴）
 housing = housing_part
-# 轴：文件里已沿 Y 放好、轴颈居中，整体抬高到中心高
-shaft = shaft_part.move([0, 0, HZ])
+
+# 轴承、轴都对齐到座孔的回转轴上：
+# 轴线重合 + 轴向按各自原点归位（轴承居中、轴颈居中）
+bearing = mate(bearing6202, housing)
+shaft   = mate(shaft_part, housing)
 
 export bearing
 export housing
@@ -36,7 +34,13 @@ assert volume(shaft & bearing) < 5, "轴颈与轴承内孔干涉"
 # 轴穿过座孔但不碰座体
 assert volume(shaft & housing) < 5, "轴与座体干涉"
 
-# 轴向：轴承宽度 11 小于座孔长度 26，能被端面挡住
-assert volume(bearing) > 0, "轴承不能为空"
-# 轴线沿 Y，所以包围盒是 (x, y, z) = (35, 11, 35)
+# 轴线真的重合：三条轴线的方向与位置都应一致
+axb = axis(bearing)
+axs = axis(shaft)
+axh = axis(housing)
+# 轴的位置/方向都是"0 附近"的量，相对容差在 0 上失效，必须给绝对容差
+assert near(axb, axh, rel=0.001, abs=0.01), "轴承轴应与座孔轴重合"
+assert near(axs, axh, rel=0.001, abs=0.01), "轴颈轴应与座孔轴重合"
+
+# 轴承安放后仍是 Ø35×11（轴线沿 Y）
 assert near(size(bearing), [35, 11, 35], rel=0.01), "轴承安放后仍应是 Ø35×11"

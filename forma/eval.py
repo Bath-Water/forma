@@ -13,7 +13,7 @@ import os
 
 import numpy as np
 
-from . import sdf
+from . import frames, sdf
 from .errors import FormaError
 from .parser import UNITS, Assert, Bind, Bin, Call, Export, Import, ListE, Meth, Name, Num, Str, Un, parse
 
@@ -507,6 +507,22 @@ def _build_funcs(ev):
         b = bind("mirror", args, kws, [Spec("s"), Spec("plane")], line)
         return sdf.Xform(as_solid(b["s"], line), _mirror_matrix(_plane(b["plane"], line)), None)
 
+    def f_mate(args, kws, line):
+        """装配约束：把 a 的回转轴对到 b 的回转轴上（可选轴向偏移 / 翻转）。"""
+        b = bind(
+            "mate", args, kws,
+            [Spec("a"), Spec("b"), Spec("offset", 0.0), Spec("flip", 0.0)], line,
+        )
+        a_s = as_solid(b["a"], line)
+        b_s = as_solid(b["b"], line)
+        return frames.mate_coaxial(
+            a_s, b_s, offset=as_num(b["offset"], line), flip=as_num(b["flip"], line) != 0.0, line=line
+        )
+
+    def f_axis(args, kws, line):
+        b = bind("axis", args, kws, [Spec("s")], line)
+        return frames.axis_info(as_solid(b["s"], line), line)
+
     def f_near(args, kws, line):
         b = bind("near", args, kws, [Spec("a"), Spec("b"), Spec("rel", 0.02), Spec("abs", 0.0)], line)
         rel, ab = as_num(b["rel"], line), as_num(b["abs"], line)
@@ -590,6 +606,7 @@ def _build_funcs(ev):
         "box": f_box, "prism": f_prism, "cyl": f_cyl, "cylinder": f_cyl, "cone": f_cone,
         "sphere": f_sphere, "torus": f_torus, "revolve": f_revolve,
         "offset": f_offset, "shell": f_shell, "linear": f_linear, "polar": f_polar, "mirror": f_mirror,
+        "mate": f_mate, "axis": f_axis,
         "near": f_near, "volume": f_volume, "area": f_area, "bbox": f_bbox, "size": f_size,
         "centroid": f_centroid, "mass": f_mass,
         "sqrt": unary("sqrt", math.sqrt), "abs": unary("abs", abs), "floor": unary("floor", math.floor),
