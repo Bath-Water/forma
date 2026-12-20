@@ -12,6 +12,8 @@ python -m forma check   examples/disc.forma      # 跑断言，给出 PASS/FAIL 
 python -m forma outline examples/bracket.forma   # 只读摘要（约 50 个词元就能看懂结构）
 python -m forma build   examples/flange.forma --out out --formats stl,3mf,png
 python -m forma draw    examples/disc.forma -o out/disc-drawing   # 出工程图（SVG+PNG）
+python -m forma draw    examples/bearing/bearing-housing.forma -o out/housing --section front
+                                                                  # 剖视（带 45° 剖面线）
 python -m forma diff    a.forma b.forma          # 参数/特征级语义差异
 python -m forma pack    examples/disc.forma -o out/disc.fma   # 打包
 python -m forma verify  out/disc.fma             # 校验源码哈希与缓存

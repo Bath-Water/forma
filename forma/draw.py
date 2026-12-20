@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 from collections import defaultdict
 
 import numpy as np
@@ -165,7 +166,8 @@ VIEW_SETS = {
         "right": ((0.0, 1.0, 0.0), (0.0, 0.0, 1.0)),   # 端视图
     },
 }
-LABELS = {"front": "主视图", "top": "俯视图", "right": "端视图"}
+LABELS = {"front": "主视图", "top": "俯视图", "right": "左视图"}
+LABELS_Y = {"front": "主视图", "top": "俯视图", "right": "端视图"}
 
 
 def _basis(fwd, up_hint):
@@ -244,6 +246,84 @@ def view_segments(m, fwd, min_len=0.02, crease_deg=50.0):
     return out
 
 
+# ---------------------------------------------------------------- 剖视
+def cut_solid(node, view_name, frac=0.5):
+    """切掉靠近观察者的一半，返回 (剖切后实体, 剖切平面坐标)。
+
+    "front" 看 -Y：切掉 y 较小的一半，保留 y >= y_cut，因此剖面正对观察者。
+    """
+    from . import sdf
+
+    axis = {"front": 1, "top": 2, "right": 0}[view_name]
+    lo, hi = node.bounds()
+    a, b = float(lo[axis]), float(hi[axis])
+    cut = a + (b - a) * frac
+    span = max(float(hi[i] - lo[i]) for i in range(3)) * 4.0 + 40.0
+
+    center = [(float(lo[i]) + float(hi[i])) / 2.0 for i in range(3)]
+    center[axis] = cut + span / 2.0  # 盒子的 -axis 面正好落在剖切平面上
+    placed = sdf.Xform(sdf.Box(span, span, span), None, np.array(center))
+    return sdf.Inter(node, placed), cut
+
+
+def section_mask(node, view_name, cut, res=0.6, pad=2.0):
+    """在剖切平面上采样"有料"区域。
+
+    返回 (mask, origin, res)：mask[iv, iu] 为 True 表示该点有料。
+    """
+    axis = {"front": 1, "top": 2, "right": 0}[view_name]
+    fwd, up = {"front": ((0.0, -1.0, 0.0), (0.0, 0.0, 1.0)),
+               "top": ((0.0, 0.0, 1.0), (0.0, 1.0, 0.0)),
+               "right": ((1.0, 0.0, 0.0), (0.0, 0.0, 1.0))}[view_name]
+    _, r, u = _basis(fwd, up)
+
+    lo, hi = node.bounds()
+    corners = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+    corners[:, axis] = cut
+    us = corners @ r
+    vs = corners @ u
+    u0, u1 = float(us.min()) - pad, float(us.max()) + pad
+    v0, v1 = float(vs.min()) - pad, float(vs.max()) + pad
+    nu = max(int(np.ceil((u1 - u0) / res)) + 1, 3)
+    nv = max(int(np.ceil((v1 - v0) / res)) + 1, 3)
+
+    UU, VV = np.meshgrid(u0 + res * np.arange(nu), v0 + res * np.arange(nv), indexing="ij")
+    P = UU[..., None] * r + VV[..., None] * u
+    P[:, :, axis] = cut
+    F = node(P.reshape(-1, 3)).reshape(nu, nv)
+    return (F < 0).T, (u0, v0), float(res)  # 转成 [v, u]
+
+
+def hatch_segments(mask, origin, res, spacing=2.0, angle=45.0):
+    """由掩码生成 45° 剖面线（掩码坐标 -> 图纸坐标同尺度）。"""
+    nv, nu = mask.shape
+    u0, v0 = origin
+    u1 = u0 + res * (nu - 1)
+    v1 = v0 + res * (nv - 1)
+    k = math.tan(math.radians(angle))
+    step = spacing * math.sqrt(1.0 + k * k)  # 垂直间距 -> u 轴截距步长
+    n_lines = int((u1 - u0 + (v1 - v0) * k) / max(step, 1e-6)) + 2
+    segs = []
+    for i in range(n_lines):
+        b = u0 - (v1 - v0) * k + i * step
+        running, start = False, None
+        vv = v0
+        while vv <= v1:
+            uu = b + (vv - v0) * k
+            iu = int((uu - u0) / res)
+            iv = int((vv - v0) / res)
+            inside = 0 <= iu < nu and 0 <= iv < nv and bool(mask[iv, iu])
+            if inside and not running:
+                running, start = True, (uu, vv)
+            elif not inside and running:
+                segs.append((start, (uu, vv)))
+                running = False
+            vv += res * 0.5
+        if running:
+            segs.append((start, (b + (v1 - v0) * k, v1)))
+    return segs
+
+
 def standard_scale(k):
     """把比例规整到 1:1 / 1:2 / 1:5 / 2:1 / 5:1 这类常用值。"""
     cands = [5.0, 2.0, 1.0, 0.5, 0.2, 0.1]
@@ -266,7 +346,7 @@ def scale_label(k):
 
 
 # ---------------------------------------------------------------- 主流程
-def draw_part(model, out_base, title=None, size="a3") -> dict:
+def draw_part(model, out_base, title=None, size="a3", section=None, frac=0.5) -> dict:
     sheet_w, sheet_h = (420.0, 297.0) if size == "a3" else (297.0, 210.0)
     s = Sheet(sheet_w, sheet_h, px_per_mm=6.0)
     margin = 10.0
@@ -282,7 +362,9 @@ def draw_part(model, out_base, title=None, size="a3") -> dict:
     dx, dy, dz = float(size3[0]), float(size3[1]), float(size3[2])
 
     # 视图朝向：轴类零件自动换一组，避免把细长件画成端视图
-    vset = VIEW_SETS[pick_view_set(size3)]
+    vset_name = pick_view_set(size3)
+    vset = VIEW_SETS[vset_name]
+    labels = LABELS_Y if vset_name == "ylong" else LABELS
     baxes = {k: _basis(*v) for k, v in vset.items()}
     # 每个视图的 2D 尺寸（沿图纸右/上方向量算，取自解析包围盒）
     vdims = {k: (extent_along(br[1], size3), extent_along(br[2], size3)) for k, br in baxes.items()}
@@ -311,9 +393,22 @@ def draw_part(model, out_base, title=None, size="a3") -> dict:
     tx, ty = fx, fy + fh + gap_main
     rx, ry = fx + max(fw, tw) + gap_side, fy + fh / 2 - rh / 2
 
+    # 剖视：切掉靠近观察者的一半，剖面加 45° 剖面线
+    sec = None
+    m_view = {"front": m, "top": m, "right": m}
+    if section in ("front", "top", "right"):
+        sec_node, sec_cut = cut_solid(node, section, frac)
+        m_view[section] = model.mesh(sec_node)
+        mask, origin, sres = section_mask(node, section, sec_cut, res=max(0.4, float(m["res"]) * 0.6))
+        sec = (mask, origin, sres, sec_cut)
+
     min_len = 0.02
+    c3 = (lo + hi) / 2.0
     for vname, (vx, vy) in (("front", (fx, fy)), ("top", (tx, ty)), ("right", (rx, ry))):
-        _draw_view(s, m, vname, vx, vy, k, min_len, vdims[vname], vset[vname])
+        _, r_i, u_i = baxes[vname]
+        center = (float(c3 @ r_i), float(c3 @ u_i))
+        _draw_view(s, m_view[vname], vname, vx, vy, k, min_len, vdims[vname], vset[vname], center=center,
+                   hatch=(sec if (sec and vname == section) else None), label=labels[vname])
 
     # ---- 尺寸：俯视图标"横向与纵深"，主视图标"高度"，都取该视图自己的解析尺寸
     _dim_v(s, tx, tx + tw, ty + th + 13.0, _n(vdims["top"][0]), 0.0)
@@ -346,25 +441,41 @@ def draw_part(model, out_base, title=None, size="a3") -> dict:
     }
 
 
-def _draw_view(s, m, vname, x, y, k, min_len, dims, view_def):
-    """在 (x, y) 处按 k 画一个视图，(x, y) 是该视图 2D 包围盒的左上角。"""
+def _draw_view(s, m, vname, x, y, k, min_len, dims, view_def, center=None, hatch=None, label=None):
+    """在 (x, y) 处按 k 画一个视图，(x, y) 是该视图 2D 包围盒的左上角。
+
+    center：用解析包围盒中心做居中（剖视时网格已不对称，必须显式给）；
+    hatch：剖视时传入 (mask, origin, res, cut)，用 45° 剖面线填充剖面。
+    """
     fwd, up = view_def
     f, r, u = _basis(fwd, up)
     px = m["V"] @ r
     py = m["V"] @ u
-    cx = (px.min() + px.max()) / 2.0
-    cy = (py.min() + py.max()) / 2.0
+    if center is None:
+        cx = (px.min() + px.max()) / 2.0
+        cy = (py.min() + py.max()) / 2.0
+    else:
+        cx, cy = center
     # 以解析尺寸为准做居中（网格可能因离散化略有出入）
     w2, h2 = dims[0] * k, dims[1] * k
     ox = x + w2 / 2.0
     oy = y + h2 / 2.0
+
+    if hatch is not None:
+        mask, origin, sres, _cut = hatch
+        for (u1, v1), (u2, v2) in hatch_segments(mask, origin, sres, spacing=2.0):
+            s.line(ox + (u1 - cx) * k, oy - (v1 - cy) * k, ox + (u2 - cx) * k, oy - (v2 - cy) * k, 0.18, "#444444")
+
     for i, j, wt in view_segments(m, fwd, min_len=min_len):
         s.line(ox + (px[i] - cx) * k, oy - (py[i] - cy) * k, ox + (px[j] - cx) * k, oy - (py[j] - cy) * k,
                0.45 if wt >= 1.0 else 0.25)
     # 中心线
     s.line(x - 4, oy, x + w2 + 4, oy, 0.18, "#8a8a8a", "7,2,1,2")
     s.line(ox, y - 4, ox, y + h2 + 4, 0.18, "#8a8a8a", "7,2,1,2")
-    s.text(ox, y + h2 + 5.5, LABELS[vname], 3.3, "middle")
+    text = label or LABELS[vname]
+    if hatch is not None:
+        text += "（剖视）"
+    s.text(ox, y + h2 + 5.5, text, 3.3, "middle")
 
 
 def _dim_v(s, x1, x2, y, label, off):
@@ -389,10 +500,26 @@ def _dim_h(s, x, y1, y2, label, off):
     s.text(xx - 1.6, (y1 + y2) / 2 + 1.2, label, 3.4, "end")
 
 
+def _tolerance_of(doc):
+    """从参数注释里取公差：'±0.1'、'+0.05/-0.02' 之类原样返回。"""
+    if not doc:
+        return ""
+    m = re.search(r"±\s*[0-9]+(?:\.[0-9]+)?", doc)
+    if m:
+        return m.group(0).replace(" ", "")
+    m = re.search(r"\+\s*[0-9]+(?:\.[0-9]+)?\s*/\s*-\s*[0-9]+(?:\.[0-9]+)?", doc)
+    if m:
+        return m.group(0).replace(" ", "")
+    return ""
+
+
 def _param_table(s, model, x0, y0, w):
     rows = [("参数", "值", "说明（源码注释）")]
     for n, v in model.params():
-        rows.append((n, _n(v), model.docs.get(n, "") or ""))
+        doc = model.docs.get(n, "") or ""
+        # 公差写在注释里即可（如 "板厚 ±0.1"），不引入新语法
+        tol = _tolerance_of(doc)
+        rows.append((n, _n(v) + (" " + tol if tol else ""), doc))
     row_h = 6.2
     total_h = row_h * len(rows)
     s.rect(x0, y0, w, total_h, 0.6)
