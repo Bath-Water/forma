@@ -20,6 +20,10 @@ from collections import defaultdict
 
 import numpy as np
 
+from . import drafting
+
+STD = drafting.GB  # 由 draw_part 按 --standard 覆盖
+
 # ---------------------------------------------------------------- 图元收集
 class Sheet:
     def __init__(self, w_mm=420.0, h_mm=297.0, px_per_mm=6.0):
@@ -247,12 +251,28 @@ def view_segments(m, fwd, min_len=0.02, crease_deg=50.0):
 
 
 # ---------------------------------------------------------------- 剖视
+# ---------------------------------------------------------------- 图框与标题栏（GB）
+def _gb_frame(s, W, H):
+    """外框（图幅线，细）+ 内框（粗，左侧装订边）+ 四边对中符号。"""
+    s.rect(0.5, 0.5, W - 1.0, H - 1.0, STD.thin)          # 图幅线
+    x, y = STD.margin_bind, STD.margin_other
+    s.rect(x, y, W - x - STD.margin_other, H - y - STD.margin_other, STD.thick)  # 内框
+    # 对中符号：四边中点，长 5mm，粗实线
+    half = 2.5
+    s.line(W / 2, 0.5, W / 2, 0.5 + 5.0, STD.thick)
+    s.line(W / 2, H - 0.5, W / 2, H - 0.5 - 5.0, STD.thick)
+    s.line(0.5, H / 2, 0.5 + 5.0, H / 2, STD.thick)
+    s.line(W - 0.5, H / 2, W - 0.5 - 5.0, H / 2, STD.thick)
+    _ = half
+
+
 def cut_solid(node, view_name, frac=0.5):
     """切掉靠近观察者的一半，返回 (剖切后实体, 剖切平面坐标)。
 
     "front" 看 -Y：切掉 y 较小的一半，保留 y >= y_cut，因此剖面正对观察者。
     """
     from . import sdf
+
 
     axis = {"front": 1, "top": 2, "right": 0}[view_name]
     lo, hi = node.bounds()
@@ -346,11 +366,14 @@ def scale_label(k):
 
 
 # ---------------------------------------------------------------- 主流程
-def draw_part(model, out_base, title=None, size="a3", section=None, frac=0.5) -> dict:
+def draw_part(model, out_base, title=None, size="a3", section=None, frac=0.5, standard="gb") -> dict:
+    global STD
+    STD = drafting.get_profile(standard)
     sheet_w, sheet_h = (420.0, 297.0) if size == "a3" else (297.0, 210.0)
     s = Sheet(sheet_w, sheet_h, px_per_mm=6.0)
-    margin = 10.0
-    s.rect(margin, margin, sheet_w - 2 * margin, sheet_h - 2 * margin, 0.8)
+    # 图框：外框（图幅线，细）+ 内框（粗，左边留装订边）+ 四边对中符号
+    _gb_frame(s, sheet_w, sheet_h)
+    left, top = STD.margin_bind, STD.margin_other
 
     node = model.root()
     name = title or (model.roots()[0][0] if model.roots() else "part")
@@ -369,11 +392,11 @@ def draw_part(model, out_base, title=None, size="a3", section=None, frac=0.5) ->
     # 每个视图的 2D 尺寸（沿图纸右/上方向量算，取自解析包围盒）
     vdims = {k: (extent_along(br[1], size3), extent_along(br[2], size3)) for k, br in baxes.items()}
 
-    # ---- 版面：左上角放三个视图，右侧参数表，下方标题栏
-    table_w = 118.0
-    avail_x0, avail_y0 = margin + 8, margin + 10
-    avail_w = sheet_w - 2 * margin - table_w - 18
-    avail_h = sheet_h - 2 * margin - 58
+    # ---- 版面：左上角放三个视图，右侧参数表，右下角标题栏（180×56）
+    table_w = 112.0
+    avail_x0, avail_y0 = left + 6, top + 6
+    avail_w = sheet_w - left - STD.margin_other - table_w - 16
+    avail_h = sheet_h - top - STD.margin_other - STD.title_h - 12
 
     gap_main, gap_side = 22.0, 26.0
     need_w = max(vdims["front"][0], vdims["top"][0]) + gap_side + vdims["right"][0] + 14
@@ -415,14 +438,14 @@ def draw_part(model, out_base, title=None, size="a3", section=None, frac=0.5) ->
     _dim_h(s, tx - 9.0, ty + th, ty, _n(vdims["top"][1]), 0.0)
     _dim_h(s, fx - 9.0, fy + fh, fy, _n(vdims["front"][1]), 0.0)
 
-    # ---- 参数表
-    _param_table(s, model, sheet_w - margin - table_w - 4, margin + 8, table_w)
+    # ---- 参数表：右上，标题栏之上
+    _param_table(s, model, sheet_w - STD.margin_other - table_w - 6, top + 8, table_w)
 
     # ---- 标题栏
-    _title_block(s, model, name, m, k, sheet_w, sheet_h, margin)
+    _title_block(s, model, name, m, k, sheet_w, sheet_h)
 
     # ---- 技术要求
-    _notes(s, model, m, margin + 8, sheet_h - margin - 46, 190)
+    _notes(s, model, m, left + 6, sheet_h - STD.margin_other - 30, 190)
 
     os.makedirs(os.path.dirname(out_base) or ".", exist_ok=True)
     with open(out_base + ".svg", "w", encoding="utf-8", newline="\n") as fh:
@@ -540,22 +563,43 @@ def _param_table(s, model, x0, y0, w):
             s.line(x0, y, x0 + w, y, 0.15, "#cccccc")
 
 
-def _title_block(s, model, name, m, k, sheet_w, sheet_h, margin):
-    w, h = 118.0, 40.0
-    x0 = sheet_w - margin - w
-    y0 = sheet_h - margin - h
-    s.rect(x0, y0, w, h, 0.7)
-    for yy in (10, 20, 30):
-        s.line(x0, y0 + yy, x0 + w, y0 + yy, 0.4)
-    s.line(x0 + 60, y0 + 30, x0 + 60, y0 + h, 0.3)
-    s.text(x0 + 3, y0 + 7.0, name, 5.2, bold=True)
-    s.text(x0 + w - 3, y0 + 7.0, "Forma 0.1", 2.9, "end", "#555555")
-    s.text(x0 + 3, y0 + 16.5, "比例 %s" % scale_label(k), 3.0)
-    s.text(x0 + w - 3, y0 + 16.5, "单位 %s" % model.units, 3.0, "end")
-    s.text(x0 + 3, y0 + 26.5, "体积 %.1f mm³" % m["volume"], 3.0)
-    s.text(x0 + w - 3, y0 + 26.5, "面数 %d" % len(m["T"]), 3.0, "end")
-    s.text(x0 + 3, y0 + 36.5, "hash %s" % model.hash(), 2.7, color="#444444")
-    s.text(x0 + 63, y0 + 36.5, "后端 %s" % m.get("backend", "voxel"), 2.7, color="#444444")
+def _title_block(s, model, name, m, k, sheet_w, sheet_h):
+    """GB/T 10609.1 风格的 180×56 标题栏：名称区 + 签字区 + 比例/材料/图号。
+
+    每个标签后跟独立的内容格（标签 | 内容相邻不同格），签字类留空供手填。
+    """
+    w, h = STD.title_w, STD.title_h
+    x0 = sheet_w - STD.margin_other - w
+    y0 = sheet_h - STD.margin_other - h
+    s.rect(x0, y0, w, h, STD.thick)
+
+    # 横向分隔：名称区 20 / 签字区 14 / 参数区 12+12
+    for yy in (20.0, 34.0, 46.0):
+        s.line(x0, y0 + yy, x0 + w, y0 + yy, STD.thin)
+    # 竖向 6 等分（每格 30mm，标签 | 内容 相邻不同格）
+    for xx in (30.0, 60.0, 90.0, 120.0, 150.0):
+        s.line(x0 + xx, y0, x0 + xx, y0 + h, STD.thin)
+
+    hs, ht = STD.h_text, STD.h_title
+    # 名称区（跨整行）
+    s.text(x0 + 3, y0 + 9.0, name, STD.h_name, bold=True)
+    s.text(x0 + w - 3, y0 + 7.0, "Forma %s" % model.program.version, hs, "end", "#666666")
+    s.text(x0 + 3, y0 + 16.5, "图样名称", hs, color="#666666")
+    s.text(x0 + w - 3, y0 + 16.5, "共 1 张  第 1 张", hs, "end", "#666666")
+
+    # 签字区：标签与内容同格（内容留空手填）
+    for i, lab in enumerate(["设计", "审核", "工艺", "批准", "标准化", "日期"]):
+        s.text(x0 + 30 * i + 3, y0 + 31.0, lab, hs, color="#666666")
+
+    # 参数区（标签 | 内容 相邻不同格）
+    pairs3 = [("比例", scale_label(k)), ("材料", "见技术要求"), ("单位", model.units)]
+    for i, (lab, val) in enumerate(pairs3):
+        s.text(x0 + 60 * i + 3, y0 + 42.5, lab, hs, color="#666666")
+        s.text(x0 + 60 * i + 33, y0 + 42.5, val, hs)
+    pairs4 = [("图号", model.hash()[:8]), ("体积", "%.0f mm³" % m["volume"]), ("后端", m.get("backend", "voxel"))]
+    for i, (lab, val) in enumerate(pairs4):
+        s.text(x0 + 60 * i + 3, y0 + 53.5, lab, hs, color="#666666")
+        s.text(x0 + 60 * i + 33, y0 + 53.5, val, hs)
 
 
 def _notes(s, model, m, x0, y0, w):

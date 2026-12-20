@@ -339,7 +339,7 @@ def cmd_draw(args):
     base = args.output or os.path.join(args.out or ".", stem)
     base = os.path.splitext(base)[0]
     r = drawmod.draw_part(model, base, title=args.title, size=args.sheet,
-                          section=args.section, frac=args.section_at)
+                          section=args.section, frac=args.section_at, standard=args.standard)
     if args.json:
         print(json.dumps(r, ensure_ascii=False))
     else:
@@ -460,6 +460,8 @@ def main(argv=None):
                     help="把该视图画成剖视（默认从中间剖）")
     dr.add_argument("--section-at", dest="section_at", type=float, default=0.5,
                     help="剖切位置：沿视线方向的 0~1 比例，默认 0.5")
+    dr.add_argument("--standard", default="gb", choices=["gb", "iso"],
+                    help="制图规范：gb（默认，国标）或 iso")
     dr.add_argument("--backend", default=None)
     dr.add_argument("--json", action="store_true")
     dr.set_defaults(fn=cmd_draw)

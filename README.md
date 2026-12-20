@@ -99,6 +99,7 @@ DESIGN.md               设计文档：目的、原则、架构、实测、限�
 GUIDE.md                **怎么用它画图**：从需求到模型到工程图的完整流程
 TUTORIAL.md             **从零手把手**：15 分钟做出电机安装板并出图
 RESEARCH.md             同类项目调研：借鉴了什么、明确不跟什么
+DRAFTING-GB.md          制图规范覆盖说明（GB/T 已覆盖 / 未覆盖）
 llms.txt                给 agent 的单页索引
 SKILL.md                给 agent 的工作流技能（读→改→验→交付）
 forma/                  Python 参考实现（零外部依赖，仅 Pillow 画图）
