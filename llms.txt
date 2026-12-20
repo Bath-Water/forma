@@ -1,0 +1,29 @@
+# Forma
+
+> 以程序表达几何的 CAD 格式：一个 `.forma` 文件是一段可求值的程序，
+> 求值结果（参数 → 特征 → 实体 → 断言）就是零件的完整语义定义。
+
+给 AI agent 的三条最短路径：
+
+1. **先读速查**：`python -m forma spec`（约 600 token，含语法骨架、原语签名、五个常见坑）。
+2. **改一个参数就用 patch**：`python -m forma patch part.forma --set T=8`，返回 diff + 断言结果。
+3. **交付前必须过断言**：`python -m forma build part.forma --out out --require-pass`。
+
+- 语言速查：`forma spec`（`--gbnf` 输出约束解码文法）
+- 完整规范：[SPEC.md](SPEC.md) · 设计取舍：[DESIGN.md](DESIGN.md)
+- 从零上手：[TUTORIAL.md](TUTORIAL.md) · 系统方法：[GUIDE.md](GUIDE.md)
+- 同类项目调研：[RESEARCH.md](RESEARCH.md)
+- 示例：`examples/`（圆盘、L 支架、法兰、电机安装板、6202 轴承组）
+
+```
+forma check   <file>            # 求值 + 断言
+forma outline <file>            # 摘要（参数/特征/断言/import）
+forma patch   <file> --set K=V  # 结构化编辑 + 校验
+forma build   <file> --out dir  # 导出 STL/3MF/OBJ/PNG（--require-pass 拦截失败交付）
+forma draw    <file> -o base    # 工程图 SVG/PNG（三视图 + 尺寸 + 参数表）
+forma pack    <file>            # 打包 .fma（源码为真源，几何为可重建缓存）
+forma spec                      # 面向 agent 的紧凑语言参考
+```
+
+约束：零外部依赖即可建模（voxel 后端）；`manifold` 后端可给流形与拓扑保证。
+`import` 支持跨文件复用，`mate()` 用**回转轴**做装配约束（不选面）。

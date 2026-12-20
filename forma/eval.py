@@ -20,6 +20,16 @@ from .parser import UNITS, Assert, Bind, Bin, Call, Export, Import, ListE, Meth,
 REQUIRED = object()
 N_PROFILE = 64
 
+# 命名配合的多余量（mm，直径差）：(基础值, 每 mm 公称尺寸的增量)
+# 参考 FDM 实测经验：打印机误差随尺寸增长，所以按尺寸给一点线性项。
+FITS = {
+    "press": (-0.02, 0.000),   # 过盈（孔比轴小）
+    "snug": (0.06, 0.001),     # 手压入
+    "slip": (0.15, 0.002),     # 手能滑动
+    "loose": (0.40, 0.004),    # 明显松动
+    "magnet": (0.15, 0.002),   # 磁铁沉孔
+}
+
 
 # ---------------------------------------------------------------- 值
 def type_name(v):
@@ -523,6 +533,25 @@ def _build_funcs(ev):
         b = bind("axis", args, kws, [Spec("s")], line)
         return frames.axis_info(as_solid(b["s"], line), line)
 
+    def f_fit(args, kws, line):
+        """命名配合间隙（借鉴 CodeSculpt 的 fit()）。
+
+        返回**直径差** = base + per_mm × 公称尺寸。数值是 FDM 经验值，不是标准公差；
+        需要严格公差请走图纸标注（v0.3 的 drafting 层）。
+        """
+        b = bind("fit", args, kws, [Spec("kind"), Spec("size", 0.0)], line)
+        kind = b["kind"]
+        if not isinstance(kind, str):
+            raise FormaError("fit 的第一个参数是配合类型字符串", line, code="E_ARG")
+        table = FITS.get(kind.lower())
+        if table is None:
+            raise FormaError(
+                "未知的配合类型 %r" % kind, line, code="E_ARG",
+                hint="可用：%s" % ", ".join(sorted(FITS)),
+            )
+        base, per_mm = table
+        return float(base + per_mm * as_num(b["size"], line))
+
     def f_near(args, kws, line):
         b = bind("near", args, kws, [Spec("a"), Spec("b"), Spec("rel", 0.02), Spec("abs", 0.0)], line)
         rel, ab = as_num(b["rel"], line), as_num(b["abs"], line)
@@ -606,7 +635,7 @@ def _build_funcs(ev):
         "box": f_box, "prism": f_prism, "cyl": f_cyl, "cylinder": f_cyl, "cone": f_cone,
         "sphere": f_sphere, "torus": f_torus, "revolve": f_revolve,
         "offset": f_offset, "shell": f_shell, "linear": f_linear, "polar": f_polar, "mirror": f_mirror,
-        "mate": f_mate, "axis": f_axis,
+        "mate": f_mate, "axis": f_axis, "fit": f_fit,
         "near": f_near, "volume": f_volume, "area": f_area, "bbox": f_bbox, "size": f_size,
         "centroid": f_centroid, "mass": f_mass,
         "sqrt": unary("sqrt", math.sqrt), "abs": unary("abs", abs), "floor": unary("floor", math.floor),

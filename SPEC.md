@@ -227,6 +227,10 @@ arg         := (IDENT "=" expr) | expr
 
 `near(a, b, rel=0.02, abs=0)`：`|a-b| ≤ abs + rel·max(|a|,|b|)`，返回布尔。用于断言。
 
+`fit(kind, size=0)`：命名配合的**直径余量**（mm），`kind ∈ {press, snug, slip, loose, magnet}`，
+返回 `base + per_mm × size`。这是**工艺经验值，不是标准公差**——公差带属于 `drafting` 层。
+未知类型 MUST 报 `E_ARG` 并列出可用值。
+
 ---
 
 ## 6. 方法
@@ -324,8 +328,12 @@ forma build   <file> --out <dir> [--formats stl,3mf,png]
 forma draw    <file> [-o base] [--sheet a3|a4]
 forma diff    <a> <b> [--json]         语义差异（特征/参数级）
 forma patch   <file> --set NAME=VALUE [--write]   结构化编辑并校验
+forma spec    [--gbnf] [--json]        面向 agent 的紧凑语言参考 / 约束解码文法
 forma fmt     <file>                   规范化（不改语义）
 ```
+
+`build` MUST 提供 `--require-pass`：断言未通过时拒绝导出（退出码非 0、不落盘）。
+不加该开关时应以警告提示"已导出但断言未通过"，不得静默。
 
 `<file>` MUST 同时接受 `.forma` 与 `.fma`。
 

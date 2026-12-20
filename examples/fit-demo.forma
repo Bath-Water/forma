@@ -1,0 +1,16 @@
+forma 0.1
+units mm
+
+# 命名配合：pin 与 hole 之间用 fit("slip") 给出间隙，而不是手写 0.18
+D = 15
+
+pin  = cyl(d=D, h=20)
+# 孔径 = 公称 + 间隙
+hole = cyl(d=D + fit("slip", D), h=10)
+gap  = D + fit("slip", D) - D
+
+export pin
+export hole
+
+assert gap > 0.1, "滑动配合应有明显间隙"
+assert near(gap, 0.18, abs=0.01), "Ø15 的滑动配合约 0.18mm"

@@ -96,6 +96,9 @@ SPEC.md                 语言规范：语法 EBNF、语义、错误码、工具
 DESIGN.md               设计文档：目的、原则、架构、实测、限制、路线图
 GUIDE.md                **怎么用它画图**：从需求到模型到工程图的完整流程
 TUTORIAL.md             **从零手把手**：15 分钟做出电机安装板并出图
+RESEARCH.md             同类项目调研：借鉴了什么、明确不跟什么
+llms.txt                给 agent 的单页索引
+SKILL.md                给 agent 的工作流技能（读→改→验→交付）
 forma/                  Python 参考实现（零外部依赖，仅 Pillow 画图）
   ├─ backend.py         可插拔网格后端（voxel / manifold）
   ├─ draw.py            工程图：三视图 + 尺寸 + 参数表 + 标题栏

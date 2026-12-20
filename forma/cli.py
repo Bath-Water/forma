@@ -10,6 +10,7 @@ import os
 import sys
 
 from . import draw as drawmod
+from . import spec as specmod
 from . import edit as editmod
 from . import out
 from . import pack as packmod
@@ -165,7 +166,17 @@ def cmd_build(args):
         os.environ["FORMA_BACKEND"] = args.backend
     src = _read(args.file)
     model, ev = load_model(src, _base_dir(args.file))
-    ev.check()
+    results = ev.check()
+    fails = [r for r in results if not r["ok"]]
+    if fails and getattr(args, "require_pass", False):
+        detail = "；".join("line %d: %s" % (r["line"], r["text"]) for r in fails[:3])
+        raise FormaError(
+            "有 %d 条断言未通过，已按 --require-pass 拒绝导出：%s" % (len(fails), detail),
+            code="E_ASSERT",
+            hint="修好模型，或去掉 --require-pass 明确接受当前几何",
+        )
+    if fails:
+        print("警告：%d 条断言未通过，仍然导出（加 --require-pass 可拦截）" % len(fails), file=sys.stderr)
     roots = model.roots()
     if not roots:
         raise FormaError("模型里没有可输出的实体", code="E_EMPTY")
@@ -248,6 +259,20 @@ def cmd_diff(args):
                 print("[特征] %-6s %s  =>  %s" % (it["name"], it["from"], it["to"]))
             else:
                 print("[%s] %s" % (it["kind"], it["name"]))
+    return 0
+
+
+def cmd_spec(args):
+    """输出面向 agent 的紧凑语言参考（这是 agent 唯一需要先读的文档）。"""
+    if args.gbnf:
+        sys.stdout.write(specmod.gbnf_text())
+        return 0
+    text = specmod.main_text()
+    if args.json:
+        print(json.dumps({"spec": text, "chars": len(text), "est_tokens": int(len(text) / 3.2)},
+                         ensure_ascii=False))
+    else:
+        sys.stdout.write(text)
     return 0
 
 
@@ -421,6 +446,7 @@ def main(argv=None):
     b.add_argument("--backend", default=None, help="auto / voxel / manifold")
     b.add_argument("--assembly", action="store_true", help="把所有根实体写进一个多对象 3MF")
     b.add_argument("--only-assembly", action="store_true", help="只写多对象 3MF，不写单件文件")
+    b.add_argument("--require-pass", action="store_true", help="断言不通过时拒绝导出（推荐用于交付）")
     b.set_defaults(fn=cmd_build)
 
     dr = sub.add_parser("draw", help="出工程图（三视图 + 尺寸 + 参数表 + 标题栏）")
@@ -440,6 +466,11 @@ def main(argv=None):
     pa.add_argument("--no-check", action="store_true", help="跳过断言")
     pa.add_argument("--json", action="store_true")
     pa.set_defaults(fn=cmd_patch)
+
+    sp = sub.add_parser("spec", help="输出面向 agent 的语言速查（约 850 token）")
+    sp.add_argument("--gbnf", action="store_true", help="输出约束解码文法（llama.cpp GBNF）")
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(fn=cmd_spec)
 
     d = sub.add_parser("diff", help="语义差异")
     d.add_argument("a")
